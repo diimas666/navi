@@ -65,3 +65,20 @@ test('a small step back from a network fix keeps the progress', () => {
   expect(next.alongM).toBe(1500);
   expect(next.left).toBe(false);
 });
+
+test('slow gyro drift of 30 degrees keeps the arrow on the route', () => {
+  // Jammed on a straight street; the free estimate drifts 30° off and ends up in the yards.
+  let free = {latitude: 50, longitude: 30};
+  let state = startRouteDr(0, free);
+  let shown = free;
+  for (let step = 1; step <= 80; step += 1) {
+    free = destinationPoint(free.latitude, free.longitude, 10, 90 - Math.min(30, step));
+    const next = stepRouteDr(state, route, free, 80);
+    state = next.state;
+    shown = next.point ?? free;
+  }
+  const truth = pointAlong(route, 800);
+  expect(state.left).toBe(false);
+  expect(haversineMeters(free.latitude, free.longitude, truth.latitude, truth.longitude)).toBeGreaterThan(200);
+  expect(haversineMeters(shown.latitude, shown.longitude, truth.latitude, truth.longitude)).toBeLessThan(5);
+});
