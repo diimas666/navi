@@ -30,6 +30,9 @@ type SessionState = {
   lockLatitude: number | null;
   lockLongitude: number | null;
   lockHeading: number;
+  /** The driver placed the car by hand ("I am here"). */
+  manualHere: boolean;
+  setManualHere: (manual: boolean) => void;
   setSnapshot: (snapshot: NativeSnapshot) => void;
   setDisplay: (latitude: number, longitude: number, roadName: string | null, applied: boolean, crossTrackM: number | null) => void;
   setLiveFix: (
@@ -81,6 +84,8 @@ export const useSessionStore = create<SessionState>(set => ({
   lockLatitude: null,
   lockLongitude: null,
   lockHeading: 0,
+  manualHere: false,
+  setManualHere: manualHere => set({manualHere}),
   setSnapshot: snapshot => set({snapshot}),
   setDisplay: (displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM) =>
     set({displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM}),

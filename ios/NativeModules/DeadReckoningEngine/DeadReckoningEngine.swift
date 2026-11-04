@@ -29,6 +29,18 @@ import Foundation
   private var lastNetworkTimestamp = 0.0
   private var networkPulls = 0
   private let maxCarSpeed = 45.0
+  /// The driver placed the car by hand. GPS and network fixes that disagree with it are ignored
+  /// until a GPS fix lands near the estimate or the driver gives the position back to GPS.
+  private var manual = false
+  private var manualTimestamp = 0.0
+  private var gpsRejected = false
+  /// Distance the car's sensors say it moved since the hand-placed point, with or without DR.
+  private var movedSinceManual = 0.0
+  /// Without OBD the Wi-Fi and cell fixes are what keeps the point from staying behind.
+  /// After this much measured movement they count again.
+  private let manualNetworkAfter = 300.0
+  /// GPS slack while manual: unmeasured movement the estimate may have missed, metres per second.
+  private let manualSlackSpeed = 12.0
   private let maxNetworkAccuracy = 3_000.0
   private let earthRadius = 6_378_137.0
 
@@ -56,7 +68,55 @@ import Foundation
     anchorTimestamp = 0
     lastNetworkTimestamp = 0
     networkPulls = 0
+    manual = false
+    manualTimestamp = 0
+    gpsRejected = false
+    movedSinceManual = 0
     lock.unlock()
+  }
+
+  /// The driver says "I am here". Heading is kept; the point becomes the new anchor.
+  @objc public func placeManually(_ lat: Double, _ lon: Double) {
+    guard lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180, abs(lat) > 0.01 || abs(lon) > 0.01 else {
+      return
+    }
+    lock.lock()
+    defer { lock.unlock() }
+    latitude = lat
+    longitude = lon
+    hasPosition = true
+    accuracy = 25
+    outageBase = 25
+    confidence = min(0.9, 30 / accuracy)
+    distanceSinceGPS = 0
+    timeSinceGPS = 0
+    driftDistance = 0
+    driftTime = 0
+    let now = Date().timeIntervalSince1970 * 1000
+    manual = true
+    movedSinceManual = 0
+    manualTimestamp = lastTimestamp > 0 ? lastTimestamp : now
+    anchorLat = lat
+    anchorLon = lon
+    anchorTimestamp = manualTimestamp
+    if source == "gps" || source == "blended" || source == "none" {
+      source = "held"
+    }
+  }
+
+  @objc public func clearManual() {
+    lock.lock()
+    manual = false
+    manualTimestamp = 0
+    gpsRejected = false
+    movedSinceManual = 0
+    lock.unlock()
+  }
+
+  @objc public func isManual() -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return manual
   }
 
   @objc public func step(_ input: NSDictionary) -> NSDictionary {
@@ -96,7 +156,19 @@ import Foundation
     }
     lastTimestamp = timestamp
 
-    let followGps = (trust == "trusted" || trust == "degraded") && hasGps
+    var followGps = (trust == "trusted" || trust == "degraded") && hasGps
+    gpsRejected = false
+    if followGps && manual {
+      if manualAgrees(lat: gpsLat, lon: gpsLon, accuracy: gpsAccuracy) {
+        manual = false
+        manualTimestamp = 0
+      } else {
+        followGps = false
+        gpsRejected = true
+      }
+    }
+    // A rejected GPS fix still means the phone is not jammed, so DR may run if the session allows it.
+    let allowDr = allow || (gpsRejected && NeivJSON.bool(input, "drAllowed"))
     if followGps {
       applyTrustedFix(
         lat: gpsLat,
@@ -114,7 +186,11 @@ import Foundation
       return snapshot()
     }
 
-    let network = hasNetwork
+    if manual && hasVehicleSpeed {
+      movedSinceManual += vehicleSpeed * dt
+    }
+    // The driver's own point beats Wi-Fi and cell towers until the car has clearly driven away.
+    let network = hasNetwork && (!manual || movedSinceManual > manualNetworkAfter)
       ? acceptNetworkFix(lat: networkLat, lon: networkLon, accuracy: networkAccuracy, timestamp: networkTimestamp)
       : nil
     if !hasPosition, let network {
@@ -128,7 +204,7 @@ import Foundation
       confidence = max(0.05, min(0.9, 30 / max(accuracy, 1)))
       hasPosition = true
       networkPulls += 1
-      source = allow ? "dr" : "held"
+      source = allowDr ? "dr" : "held"
       return snapshot()
     }
 
@@ -149,8 +225,8 @@ import Foundation
       confidence = 0.4
       hasPosition = true
       outageBase = max(gpsAccuracy, 8)
-      source = allow ? "dr" : "held"
-      if !allow {
+      source = allowDr ? "dr" : "held"
+      if !allowDr {
         return snapshot()
       }
     }
@@ -160,7 +236,7 @@ import Foundation
     if let network {
       pullToward(network)
     }
-    if !allow {
+    if !allowDr {
       source = "held"
       confidence = max(0.05, min(confidence, 0.4))
       return snapshot()
@@ -267,6 +343,14 @@ import Foundation
     hasPosition = true
   }
 
+  /// A GPS fix agrees with the hand-placed point when the car could have driven there unmeasured.
+  private func manualAgrees(lat: Double, lon: Double, accuracy fixAccuracy: Double) -> Bool {
+    guard lat.isFinite, lon.isFinite else { return false }
+    let elapsed = max(0, (lastTimestamp - manualTimestamp) / 1000)
+    let reach = 150 + min(fixAccuracy, 100) + accuracy + manualSlackSpeed * elapsed
+    return haversine(latitude, longitude, lat, lon) <= reach
+  }
+
   private func setAnchor(_ lat: Double, _ lon: Double) {
     anchorLat = lat
     anchorLon = lon
@@ -349,6 +433,8 @@ import Foundation
       "timeSinceGPS": timeSinceGPS,
       "source": source,
       "networkPulls": networkPulls,
+      "manual": manual,
+      "gpsRejected": gpsRejected,
     ])
   }
 

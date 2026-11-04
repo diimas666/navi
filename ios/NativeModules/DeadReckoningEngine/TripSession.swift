@@ -21,6 +21,11 @@ import UIKit
   private var lastFixTimestamp = 0.0
   private var lastFixLat = 0.0
   private var lastFixLon = 0.0
+  /// Location fixes arrive on the main thread and motion samples on their own queue.
+  /// One serial queue keeps the estimator inputs and the speed bookkeeping from racing.
+  private let tickQueue = DispatchQueue(label: "navi.trip.tick", qos: .userInitiated)
+  private var tickPending = false
+  private let tickLock = NSLock()
 
   @objc public func speak(_ phrase: String, language: String) {
     let utterance = AVSpeechUtterance(string: phrase)
@@ -95,7 +100,7 @@ import UIKit
     }
     LocationManager.shared.startUpdates(true)
     _ = MotionManager.shared.start()
-    publish(step: false)
+    schedulePublish()
     completion(true)
   }
 
@@ -113,7 +118,7 @@ import UIKit
     navigationActive = false
     setIdleTimer(false)
     LocationManager.shared.setBackground(false)
-    publish(step: false)
+    schedulePublish()
   }
 
   @objc public func setDeadReckoningAllowed(_ allowed: Bool) {
@@ -123,12 +128,24 @@ import UIKit
   /// Перевірка без GPS: фікс лишається в системі, але оцінювач його не приймає.
   @objc public func setIgnoreGps(_ enabled: Bool) {
     ignoreGps = enabled
-    publish(step: true)
+    schedulePublish()
   }
 
   @objc public func resetEstimator() {
     DeadReckoningEngine.shared.reset()
     LocationTrustEngine.shared.reset()
+  }
+
+  /// "I am here": the driver's point replaces a wrong GPS or network position.
+  @objc public func setManualPosition(_ latitude: Double, longitude: Double) {
+    DeadReckoningEngine.shared.placeManually(latitude, longitude)
+    schedulePublish()
+  }
+
+  /// Gives the position back to GPS.
+  @objc public func clearManualPosition() {
+    DeadReckoningEngine.shared.clearManual()
+    schedulePublish()
   }
 
   private func wire() {
@@ -141,7 +158,25 @@ import UIKit
   }
 
   private func liveTick() {
-    publish(step: true)
+    schedulePublish()
+  }
+
+  /// Coalesces bursts of location and motion callbacks into one estimator step on the tick queue.
+  private func schedulePublish() {
+    tickLock.lock()
+    if tickPending {
+      tickLock.unlock()
+      return
+    }
+    tickPending = true
+    tickLock.unlock()
+    tickQueue.async { [weak self] in
+      guard let self else { return }
+      self.tickLock.lock()
+      self.tickPending = false
+      self.tickLock.unlock()
+      self.publish(step: true)
+    }
   }
 
   private func publish(step: Bool) {
@@ -197,6 +232,7 @@ import UIKit
       "timestamp": Date().timeIntervalSince1970 * 1000,
       "trust": trust,
       "allowIntegration": integrate,
+      "drAllowed": drAllowed && (navigationActive || preview),
       "hasGps": followGps,
       "latitude": NeivJSON.double(fix ?? [:], "latitude"),
       "longitude": NeivJSON.double(fix ?? [:], "longitude"),
@@ -218,9 +254,8 @@ import UIKit
       "networkAccuracy": NeivJSON.double(networkFix ?? [:], "horizontalAccuracy"),
       "networkTimestamp": NeivJSON.double(networkFix ?? [:], "timestamp"),
     ]
-    let output = step || navigationActive || preview
-      ? DeadReckoningEngine.shared.step(input)
-      : DeadReckoningEngine.shared.step(input)
+    let output = DeadReckoningEngine.shared.step(input)
+    let gpsRejected = NeivJSON.bool(output, "gpsRejected")
     let speedSource: String
     let speed: Double
     let hasSpeed: Bool
@@ -228,7 +263,7 @@ import UIKit
       speedSource = "obd"
       speed = vehicle
       hasSpeed = true
-    } else if followGps && (trust == "trusted" || trust == "degraded") && hasEffectiveGpsSpeed {
+    } else if followGps && !gpsRejected && (trust == "trusted" || trust == "degraded") && hasEffectiveGpsSpeed {
       speedSource = "gps"
       speed = effectiveGpsSpeed
       hasSpeed = true
@@ -245,7 +280,7 @@ import UIKit
       output: output,
       trust: trust,
       reason: reason,
-      followGps: followGps,
+      followGps: followGps && !gpsRejected,
       fix: fix,
       speedMps: speed,
       hasSpeed: hasSpeed,
@@ -325,6 +360,7 @@ import UIKit
       "timeSinceGPS": NeivJSON.double(output, "timeSinceGPS"),
       "source": NeivJSON.string(output, "source"),
       "networkPulls": NeivJSON.double(output, "networkPulls"),
+      "manual": NeivJSON.bool(output, "manual"),
       "hasSpeed": hasSpeed,
       "speedMps": speedMps,
       "speedSource": speedSource,

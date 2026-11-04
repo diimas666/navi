@@ -19,6 +19,9 @@ type Props = {
   onBuildings?: () => void;
   onFollow: () => void;
   onLock: () => void;
+  /** "I am here": the next map tap sets the car's position. */
+  onHere?: () => void;
+  placing?: boolean;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onOverview: () => void;
@@ -37,6 +40,8 @@ export const MapControls = memo(function MapControls({
   onBuildings,
   onFollow,
   onLock,
+  onHere,
+  placing = false,
   onZoomIn,
   onZoomOut,
   onOverview,
@@ -95,6 +100,20 @@ export const MapControls = memo(function MapControls({
               style={[styles.roadButton, card]}>
               {headingUp ? <NavArrow color={colors.accent} /> : <NorthArrow color={colors.accent} />}
             </Pressable>
+            {onHere ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={copy.hereButton}
+                onPress={() => {
+                  setMore(false);
+                  onHere();
+                }}
+                style={[styles.dimension, card]}>
+                <Text style={[styles.dimensionLabel, {color: placing ? colors.accent : colors.textPrimary}]}>
+                  {copy.hereButton}
+                </Text>
+              </Pressable>
+            ) : null}
             {driving && onAlong ? (
               <Pressable
                 accessibilityRole="button"
@@ -153,6 +172,15 @@ export const MapControls = memo(function MapControls({
         style={[styles.button, {backgroundColor: locked ? colors.accent : colors.glass}]}>
         <LockGlyph color={locked ? colors.onAccent : colors.textPrimary} />
       </Pressable>
+      {onHere ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={copy.hereButton}
+          onPress={onHere}
+          style={[styles.button, {backgroundColor: placing ? colors.accent : colors.glass}]}>
+          <HereGlyph color={placing ? colors.onAccent : colors.textPrimary} />
+        </Pressable>
+      ) : null}
       <Control label="+" onPress={onZoomIn} />
       <Control label="−" onPress={onZoomOut} />
       <Pressable
@@ -171,6 +199,21 @@ function LockGlyph({color}: {color: string}) {
       <View style={[styles.lockShackle, {borderColor: color}]} />
       <View style={[styles.lockBody, {backgroundColor: color}]} />
     </View>
+  );
+}
+
+function HereGlyph({color}: {color: string}) {
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24">
+      <Path
+        d="M12 21.5s-6.5-6.2-6.5-11.3A6.5 6.5 0 0112 3.7a6.5 6.5 0 016.5 6.5c0 5.1-6.5 11.3-6.5 11.3z"
+        fill="none"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <Path d="M12 7.6a2.6 2.6 0 110 5.2 2.6 2.6 0 010-5.2z" fill={color} />
+    </Svg>
   );
 }
 

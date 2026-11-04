@@ -187,6 +187,14 @@ export function useAppServices(): void {
     const stateSub = obd?.onState(event => useObdStore.getState().setState(event.state, event.message));
     const dataSub = obd?.onData(snapshot => useObdStore.getState().setSnapshot(snapshot));
     const sessionSub = NativeTripSession?.onSnapshot(snapshot => {
+      const manual = snapshot.manual === true;
+      if (!manual && Date.now() - placedAt < 1500) {
+        // Emitted before the native side took the driver's point; it would pull the car back.
+        return;
+      }
+      if (manual !== useSessionStore.getState().manualHere) {
+        useSessionStore.getState().setManualHere(manual);
+      }
       const trust = snapshot.trust as TrustLevel;
       const stood = placeFix(snapshot.latitude, snapshot.longitude);
       let latitude = stood.latitude;
@@ -312,6 +320,45 @@ export function useAppServices(): void {
 }
 
 let routeDr: {line: Array<[number, number]>; state: RouteDrState; pulls: number} | null = null;
+let placedAt = 0;
+
+/**
+ * "I am here": the driver puts the car where it really is when GPS or the network fix is wrong.
+ * GPS that disagrees is ignored until it comes back near this point or the driver releases it.
+ */
+export function placeHere(latitude: number, longitude: number): void {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return;
+  }
+  placedAt = Date.now();
+  NativeTripSession?.setManualPosition?.(latitude, longitude);
+  parkMemory = {stillSince: 0, anchorLatitude: null, anchorLongitude: null};
+  routeDr = null;
+  lastShownAt = 0;
+  const session = useSessionStore.getState();
+  session.unlockPosition();
+  session.setManualHere(true);
+  session.setDisplay(latitude, longitude, null, false, null);
+  session.setFollow(true);
+  rememberPlace(latitude, longitude);
+  if (centerMovedFar(latitude, longitude)) {
+    setLoadCenter({latitude, longitude});
+    reloadOfflineData().catch(() => undefined);
+  }
+  if (areaMovedFar(latitude, longitude)) {
+    loadArea(latitude, longitude).catch(() => undefined);
+  }
+  if (session.driving) {
+    rebuildIfOffRoute(latitude, longitude, 0, true).catch(() => undefined);
+  }
+}
+
+/** Gives the position back to GPS. */
+export function releaseHere(): void {
+  placedAt = 0;
+  NativeTripSession?.clearManualPosition?.();
+  useSessionStore.getState().setManualHere(false);
+}
 
 /** While jammed on an active route, the estimate moves along the route line. Null once the car leaves it. */
 function followRouteDr(

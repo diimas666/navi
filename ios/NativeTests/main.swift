@@ -293,5 +293,93 @@ scenario("DR: поворот на 90 градусів під час глушін
   check(abs(finalHeading - 180) < 15, "курс повернув на південь (180°): \(finalHeading)°")
 }
 
+scenario("Я тут: GPS показує не те місце — точка водія тримається") {
+  let wrong = offset(home.0, home.1, east: 3_000, north: 2_000)
+  _ = DeadReckoningEngine.shared.step(drStep(at: 0, trust: "trusted", gps: wrong, vehicleSpeed: 0))
+  DeadReckoningEngine.shared.placeManually(home.0, home.1)
+  var out: NSDictionary = [:]
+  for tick in 1...300 {
+    out = DeadReckoningEngine.shared.step(drStep(at: Double(tick) * 0.1, trust: "trusted", gps: wrong, vehicleSpeed: 0))
+  }
+  let here = coords(out)
+  check(distance(here.0, here.1, home.0, home.1) < 5, "лишилась у точці водія: \(Int(distance(here.0, here.1, home.0, home.1))) м")
+  check(NeivJSON.bool(out, "manual"), "режим ручної точки ще активний")
+  check(NeivJSON.bool(out, "gpsRejected"), "хибний GPS відкинуто")
+}
+
+scenario("Я тут: GPS повертається поруч — ведення знову за GPS") {
+  let wrong = offset(home.0, home.1, east: 3_000, north: 0)
+  _ = DeadReckoningEngine.shared.step(drStep(at: 0, trust: "trusted", gps: wrong, vehicleSpeed: 0))
+  DeadReckoningEngine.shared.placeManually(home.0, home.1)
+  let near = offset(home.0, home.1, east: 60, north: 0)
+  var out: NSDictionary = [:]
+  for tick in 1...30 {
+    out = DeadReckoningEngine.shared.step(drStep(at: Double(tick) * 0.1, trust: "trusted", gps: near, vehicleSpeed: 0))
+  }
+  check(!NeivJSON.bool(out, "manual"), "ручний режим знято")
+  let here = coords(out)
+  check(distance(here.0, here.1, near.0, near.1) < 5, "маркер перейшов на GPS")
+}
+
+scenario("Я тут: вежі за 2 км не тягнуть точку водія") {
+  DeadReckoningEngine.shared.placeManually(home.0, home.1)
+  let tower = offset(home.0, home.1, east: 2_000, north: 0)
+  var out: NSDictionary = [:]
+  for tick in 1...100 {
+    out = DeadReckoningEngine.shared.step(
+      networkStep(drStep(at: Double(tick) * 0.1, trust: "untrusted", gps: nil, vehicleSpeed: nil), tower, accuracy: 900, at: Double(tick) * 0.1)
+    )
+  }
+  let here = coords(out)
+  check(distance(here.0, here.1, home.0, home.1) < 5, "точка водія не зсунулась: \(Int(distance(here.0, here.1, home.0, home.1))) м")
+}
+
+scenario("Я тут: під глушінням DR рахує від точки водія") {
+  DeadReckoningEngine.shared.placeManually(home.0, home.1)
+  _ = DeadReckoningEngine.shared.step(drStep(at: 0, trust: "lost", gps: nil, vehicleSpeed: 10, heading: 90))
+  var out: NSDictionary = [:]
+  for tick in 1...100 {
+    out = DeadReckoningEngine.shared.step(drStep(at: Double(tick) * 0.1, trust: "lost", gps: nil, vehicleSpeed: 10, heading: 90))
+  }
+  let here = coords(out)
+  let moved = distance(here.0, here.1, home.0, home.1)
+  check(moved > 80 && moved < 120, "проїхала ~100 м від точки водія: \(Int(moved)) м")
+}
+
+scenario("Я тут без OBD і без підписки: машина поїхала — вежі ведуть точку") {
+  DeadReckoningEngine.shared.placeManually(home.0, home.1)
+  // Two minutes at ~12 m/s by the phone's own sensors. The car is ~1.4 km east.
+  for tick in 1...1200 {
+    _ = DeadReckoningEngine.shared.step(
+      drStep(at: Double(tick) * 0.1, trust: "untrusted", gps: nil, vehicleSpeed: 12, allow: false)
+    )
+  }
+  let car = offset(home.0, home.1, east: 1_400, north: 0)
+  let tower = offset(car.0, car.1, east: 150, north: 100)
+  var out: NSDictionary = [:]
+  for tick in 1...20 {
+    let at = 120 + Double(tick) * 0.1
+    out = DeadReckoningEngine.shared.step(
+      networkStep(drStep(at: at, trust: "untrusted", gps: nil, vehicleSpeed: 12, allow: false), tower, accuracy: 400, at: at)
+    )
+  }
+  let here = coords(out)
+  check(distance(here.0, here.1, car.0, car.1) < 600, "точка не лишилась у дворі: \(Int(distance(here.0, here.1, car.0, car.1))) м до машини")
+}
+
+scenario("Я тут без OBD: стоїмо — хибна вежа точку не тягне") {
+  DeadReckoningEngine.shared.placeManually(home.0, home.1)
+  let tower = offset(home.0, home.1, east: 1_800, north: 0)
+  var out: NSDictionary = [:]
+  for tick in 1...1200 {
+    let at = Double(tick) * 0.1
+    out = DeadReckoningEngine.shared.step(
+      networkStep(drStep(at: at, trust: "untrusted", gps: nil, vehicleSpeed: nil, allow: false), tower, accuracy: 900, at: at)
+    )
+  }
+  let here = coords(out)
+  check(distance(here.0, here.1, home.0, home.1) < 5, "за 2 хв стоянки точка на місці: \(Int(distance(here.0, here.1, home.0, home.1))) м")
+}
+
 print("\n\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

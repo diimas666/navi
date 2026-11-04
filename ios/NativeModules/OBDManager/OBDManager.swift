@@ -31,6 +31,9 @@ import Darwin
   private var coolant: Double?
   private var voltage: Double?
   private var updatedAt: [String: TimeInterval] = [:]
+  /// Readings and state are written on the main queue but read by the trip tick queue.
+  /// Unguarded Swift dictionaries and strings crash when read mid-write.
+  private let readingsLock = NSLock()
   private var transport = "ble"
   private var wifiHost = "192.168.0.10"
   private var wifiPort: UInt16 = 35000
@@ -54,7 +57,9 @@ import Darwin
   }
 
   @objc public func connectionState() -> String {
-    state
+    readingsLock.lock()
+    defer { readingsLock.unlock() }
+    return state
   }
 
   @objc public func deviceList() -> [NSDictionary] {
@@ -429,6 +434,7 @@ import Darwin
   private func apply(_ command: String, _ response: String?) {
     guard let response else { return }
     let now = Date().timeIntervalSince1970
+    readingsLock.lock()
     switch command {
     case "010D":
       speedKmh = ELM327Parser.parseMode01(response, pid: 0x0D)
@@ -451,6 +457,7 @@ import Darwin
     default:
       break
     }
+    readingsLock.unlock()
     let snap = snapshot()
     onData?(snap)
   }
@@ -503,6 +510,8 @@ import Darwin
   }
 
   private func snapshot() -> NSDictionary {
+    readingsLock.lock()
+    defer { readingsLock.unlock() }
     let now = Date().timeIntervalSince1970
     func fresh(_ key: String, _ value: Double?) -> Bool {
       guard value != nil, let at = updatedAt[key] else { return false }
@@ -526,6 +535,8 @@ import Darwin
   }
 
   private func clearReadings() {
+    readingsLock.lock()
+    defer { readingsLock.unlock() }
     speedKmh = nil
     rpm = nil
     engineLoad = nil
@@ -550,8 +561,10 @@ import Darwin
   }
 
   private func publishState(_ value: String, _ message: String) {
+    readingsLock.lock()
     state = value
     stateMessage = message
+    readingsLock.unlock()
     onState?(["state": value, "message": message])
   }
 

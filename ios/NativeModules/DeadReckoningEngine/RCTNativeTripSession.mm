@@ -56,6 +56,14 @@
   [TripSession.shared resetEstimator];
 }
 
+- (void)setManualPosition:(double)latitude longitude:(double)longitude {
+  [TripSession.shared setManualPosition:latitude longitude:longitude];
+}
+
+- (void)clearManualPosition {
+  [TripSession.shared clearManualPosition];
+}
+
 - (void)speak:(NSString *)phrase language:(NSString *)language {
   [TripSession.shared speak:phrase language:language];
 }

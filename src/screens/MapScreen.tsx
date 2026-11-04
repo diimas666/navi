@@ -33,7 +33,7 @@ import {coverageGapAhead, missingRegionsAlong} from '../services/maps/regionCove
 import {snapPlaceToHouse} from '../services/maps/houses';
 import type {NearbyPlace} from '../services/maps/nearbyPlaces';
 import {clearOpenNav, loadOpenNav, saveOpenNav} from '../services/navigation/openNav';
-import {saveOpenTrip} from '../hooks/useAppServices';
+import {placeHere, releaseHere, saveOpenTrip} from '../hooks/useAppServices';
 import {resolveLanguage} from '../i18n/settingsCopy';
 import {uiCopy} from '../i18n/uiCopy';
 import {openAdapterSetup} from '../navigation/navigationRef';
@@ -83,6 +83,8 @@ export function MapScreen({navigation}: Props) {
   const zoomRef = useRef(baseZoom);
   const [zoomToken, setZoomToken] = useState(0);
   const [picking, setPicking] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const manualHere = useSessionStore(state => state.manualHere);
   const [driving, setDriving] = useState(false);
   const [target, setTarget] = useState<Place | null>(null);
   const [keyboard, setKeyboard] = useState(0);
@@ -410,7 +412,31 @@ export function MapScreen({navigation}: Props) {
   }, []);
   const pickWhileDriving = useCallback((picked: RoutePlan) => chooseRoute(picked, true), []);
   const pickPreviewRoute = useCallback((picked: RoutePlan) => chooseRoute(picked, driving), [driving]);
-  const togglePicking = useCallback(() => setPicking(value => !value), []);
+  const togglePicking = useCallback(() => {
+    setPlacing(false);
+    setPicking(value => !value);
+  }, []);
+  const onHere = useCallback(() => {
+    setPicking(false);
+    setPlacing(value => !value);
+  }, []);
+  const placeTap = useCallback(
+    (pressLongitude: number, pressLatitude: number) => {
+      setPlacing(false);
+      placeHere(pressLatitude, pressLongitude);
+      const session = useSessionStore.getState();
+      if (!session.driving && target && session.route) {
+        startTripTo(target)
+          .then(result => {
+            if (result === 'ok') {
+              setFitToken(token => token + 1);
+            }
+          })
+          .catch(() => undefined);
+      }
+    },
+    [target],
+  );
   const goToTarget = useCallback(() => {
     if (!target) {
       return;
@@ -569,7 +595,7 @@ export function MapScreen({navigation}: Props) {
         destination={target}
         destinationPin={target?.kind === 'pin'}
         stops={stops}
-        onMapPress={picking ? handleMapPress : undefined}
+        onMapPress={placing ? placeTap : picking ? handleMapPress : undefined}
         onPlaceGo={onPlaceGo}
         onGesture={onGesture}
         onUserMove={onUserMove}
@@ -634,6 +660,8 @@ export function MapScreen({navigation}: Props) {
         onHeading={onHeading}
         onNorth={onNorth}
         onLock={onLock}
+        onHere={onHere}
+        placing={placing}
         onAlong={openAlong}
         onFollow={onFollow}
         onZoomIn={onZoomIn}
@@ -665,10 +693,21 @@ export function MapScreen({navigation}: Props) {
           }}
         />
       ) : null}
-      {picking ? (
+      {picking && !placing ? (
         <View style={styles.pickHint}>
           <Text style={styles.pickHintText}>{copy.tapMap}</Text>
         </View>
+      ) : null}
+      {placing ? (
+        <Pressable accessibilityRole="button" onPress={() => setPlacing(false)} style={styles.pickHint}>
+          <Text style={styles.pickHintText}>{copy.hereHint} ×</Text>
+        </Pressable>
+      ) : manualHere ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={copy.hereBack} onPress={releaseHere} style={styles.pickHint}>
+          <Text style={styles.pickHintText}>
+            {copy.hereSet} · <Text style={styles.hereBack}>{copy.hereBack}</Text>
+          </Text>
+        </Pressable>
       ) : null}
       {jam && jamShown ? (
         <JamPill notice={jam} language={resolveLanguage(language)} top={jamPillTop(cue, pair?.after ?? null)} />
@@ -802,6 +841,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   pickHintText: {color: '#FFFFFF', fontWeight: '700', fontSize: 13},
+  hereBack: {color: '#B9A6FF', textDecorationLine: 'underline'},
   edgeBanner: {
     position: 'absolute',
     left: 16,

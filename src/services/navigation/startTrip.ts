@@ -95,6 +95,10 @@ export async function planTrip(
 }
 
 async function hereNow(): Promise<{latitude: number; longitude: number} | null> {
+  // The driver placed the car by hand because the phone's own fix is wrong.
+  if (useSessionStore.getState().manualHere) {
+    return null;
+  }
   const fix = await NativeLocationManager?.getLatestFix().catch(() => null);
   if (!fix || !Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude)) {
     return null;

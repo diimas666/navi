@@ -24,6 +24,8 @@ export type NativeSnapshot = {
   source: string;
   /** Grows each time a Wi-Fi or cell fix moved the jammed estimate. */
   networkPulls: number;
+  /** The driver placed the car by hand; GPS that disagrees is ignored. */
+  manual?: boolean;
   hasSpeed: boolean;
   speedMps: number;
   speedSource: string;
@@ -45,6 +47,8 @@ export interface Spec extends TurboModule {
   setDeadReckoningAllowed(allowed: boolean): void;
   setIgnoreGps(enabled: boolean): void;
   resetEstimator(): void;
+  setManualPosition(latitude: number, longitude: number): void;
+  clearManualPosition(): void;
   speak(phrase: string, language: string): void;
   stopSpeaking(): void;
   clipboardText(): Promise<string>;
