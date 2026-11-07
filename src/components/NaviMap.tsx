@@ -823,10 +823,13 @@ export const NaviMap = memo(function NaviMap({
             />
           </Marker>
         ) : null}
+        {/* MapLibre throws when a mounted Marker's id changes, which crashed release builds when
+            a rebuild reordered the alternatives. id and key are the same string, so a new id is
+            always a new marker. */}
         {otherRoutes.map((item, index) => (
           <Marker
-            key={`alt-badge-${item.distanceM}-${item.coordinates.length}`}
-            id={`alt-badge-${index}`}
+            key={`alt-badge-${index}-${item.distanceM}-${item.coordinates.length}`}
+            id={`alt-badge-${index}-${item.distanceM}-${item.coordinates.length}`}
             lngLat={labelPoint(item.coordinates, route?.coordinates ?? null)}
             anchor="center">
             <RouteTimeBadge
@@ -839,7 +842,7 @@ export const NaviMap = memo(function NaviMap({
         {placeIcons
           ? nearby.map(place => (
               <Marker
-                key={place.id}
+                key={`poi-${place.id}`}
                 id={`poi-${place.id}`}
                 lngLat={[place.longitude, place.latitude]}
                 anchor={picked?.id === place.id ? 'bottom' : 'center'}
@@ -872,7 +875,7 @@ export const NaviMap = memo(function NaviMap({
         {stops.map((stop, index) => (
           <Marker
             key={`stop-${stop.longitude}-${stop.latitude}-${index}`}
-            id={`stop-${index}`}
+            id={`stop-${stop.longitude}-${stop.latitude}-${index}`}
             lngLat={[stop.longitude, stop.latitude]}
             anchor="center">
             <View style={styles.stopWrap}>

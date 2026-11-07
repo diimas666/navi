@@ -223,7 +223,7 @@ export async function suggestPlaces(query: string): Promise<Place[]> {
   }
   if (tasks.length > 0) {
     const batches = await Promise.all(tasks);
-    batches.forEach(batch => remote.push(...batch));
+    batches.forEach(batch => batch.forEach(item => remote.push(item)));
   }
   const usefulRemote = remote.filter(place => place.kind === 'street' || place.kind === 'house' || place.kind === 'address');
   if (nearbyStreets.length > 0) {

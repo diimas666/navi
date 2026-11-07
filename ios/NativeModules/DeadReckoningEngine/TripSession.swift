@@ -148,7 +148,18 @@ import UIKit
     schedulePublish()
   }
 
+  /// The callbacks are read on the main and motion queues. Replacing a Swift closure while
+  /// another thread is calling it releases it under that thread, so they are set exactly once.
+  private var wired = false
+  private let wireLock = NSLock()
+
   private func wire() {
+    wireLock.lock()
+    defer { wireLock.unlock() }
+    if wired {
+      return
+    }
+    wired = true
     LocationManager.shared.onInternalFix = { [weak self] _ in
       self?.liveTick()
     }
@@ -291,6 +302,8 @@ import UIKit
   }
 
   private func watchLink() {
+    linkLock.lock()
+    defer { linkLock.unlock() }
     if linkMonitor != nil {
       return
     }

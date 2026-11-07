@@ -8,6 +8,7 @@ import NativeLocationManager from '../native/NativeLocationManager';
 import NativeOBDManager from '../native/NativeOBDManager';
 import NativeTripSession from '../native/NativeTripSession';
 import {syncDrAllowance} from '../services/entitlements/EntitlementService';
+import {guarded} from '../services/errors/crashGuard';
 import {loadRegionState, completeMissingHouses, refreshStaleRegions, releaseRegionDownloads} from '../services/maps/OfflineMapService';
 import {clearDownloadPause, downloadStalled, pauseDownloads} from '../services/maps/downloadPause';
 import {loadRegionRoads} from '../services/roads/RegionRoads';
@@ -183,10 +184,15 @@ export function useAppServices(): void {
         .catch(() => undefined);
     }, 20_000);
     const obd = NativeOBDManager;
-    const deviceSub = obd?.onDevice(device => useObdStore.getState().upsertDevice(device));
-    const stateSub = obd?.onState(event => useObdStore.getState().setState(event.state, event.message));
-    const dataSub = obd?.onData(snapshot => useObdStore.getState().setSnapshot(snapshot));
-    const sessionSub = NativeTripSession?.onSnapshot(snapshot => {
+    const deviceSub = obd?.onDevice(guarded('obd-device', device => useObdStore.getState().upsertDevice(device)));
+    const stateSub = obd?.onState(
+      guarded('obd-state', event => useObdStore.getState().setState(event.state, event.message)),
+    );
+    const dataSub = obd?.onData(guarded('obd-data', snapshot => useObdStore.getState().setSnapshot(snapshot)));
+    const sessionSub = NativeTripSession?.onSnapshot(guarded('trip-snapshot', snapshot => {
+      if (!snapshotUsable(snapshot)) {
+        return;
+      }
       const manual = snapshot.manual === true;
       if (!manual && Date.now() - placedAt < 1500) {
         // Emitted before the native side took the driver's point; it would pull the car back.
@@ -301,7 +307,7 @@ export function useAppServices(): void {
       if (!snapshot.navigationActive && track.length > 1) {
         flushTrip();
       }
-    });
+    }));
 
     return () => {
       alive = false;
@@ -317,6 +323,26 @@ export function useAppServices(): void {
       sessionSub?.remove();
     };
   }, []);
+}
+
+/** A NaN reaching the map aborts MapLibre natively; such a sample is dropped whole. */
+function snapshotUsable(snapshot: {
+  latitude: number;
+  longitude: number;
+  heading: number;
+  accuracy: number;
+  speedMps: number;
+}): boolean {
+  return (
+    snapshot != null &&
+    Number.isFinite(snapshot.latitude) &&
+    Number.isFinite(snapshot.longitude) &&
+    Math.abs(snapshot.latitude) <= 90 &&
+    Math.abs(snapshot.longitude) <= 180 &&
+    Number.isFinite(snapshot.heading) &&
+    Number.isFinite(snapshot.accuracy) &&
+    Number.isFinite(snapshot.speedMps)
+  );
 }
 
 let routeDr: {line: Array<[number, number]>; state: RouteDrState; pulls: number} | null = null;

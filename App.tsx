@@ -4,6 +4,7 @@ import {NavigationContainer, DarkTheme, DefaultTheme} from '@react-navigation/na
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 
+import {AppErrorBoundary} from './src/components/AppErrorBoundary';
 import {UpdateModal} from './src/components/UpdateModal';
 import {useAppServices} from './src/hooks/useAppServices';
 import {useAppUpdate} from './src/hooks/useAppUpdate';
@@ -67,7 +68,9 @@ export default function App() {
     <GestureHandlerRootView style={styles.fill}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <ThemedNavigation />
+          <AppErrorBoundary>
+            <ThemedNavigation />
+          </AppErrorBoundary>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
