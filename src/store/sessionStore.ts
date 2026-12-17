@@ -93,13 +93,18 @@ export const useSessionStore = create<SessionState>(set => ({
   setManualHere: manualHere => set({manualHere}),
   setSnapshot: snapshot => set({snapshot}),
   setDisplay: (displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM) =>
-    set({displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM}),
+    validPoint(displayLatitude, displayLongitude)
+      ? set({displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM})
+      : undefined,
   setLiveFix: (snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM) =>
-    set(state =>
-      liveFixQuiet(state, snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM)
+    set(state => {
+      if (!validPoint(displayLatitude, displayLongitude)) {
+        return {snapshot};
+      }
+      return liveFixQuiet(state, snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM)
         ? state
-        : {snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM},
-    ),
+        : {snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM};
+    }),
   setRoute: (route, destinationName, at) =>
     set({
       route,
@@ -139,6 +144,13 @@ export const useSessionStore = create<SessionState>(set => ({
       routeNote: null,
     }),
 }));
+
+/** The marker and camera go straight to MapLibre, which aborts on NaN or out-of-range points. */
+function validPoint(latitude: number, longitude: number): boolean {
+  return (
+    Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+  );
+}
 
 export function trustLabel(trust: TrustLevel): string {
   const copy = uiCopy(useSettingsStore.getState().language);

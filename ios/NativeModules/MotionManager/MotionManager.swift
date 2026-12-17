@@ -33,7 +33,13 @@ import Foundation
     motion.isDeviceMotionAvailable
   }
 
+  /// start/stop arrive from the trip session and the motion module on different queues.
+  private let controlLock = NSLock()
+  private var activityRunning = false
+
   @objc public func start() -> Bool {
+    controlLock.lock()
+    defer { controlLock.unlock() }
     guard motion.isDeviceMotionAvailable else { return false }
     startActivity()
     if motion.isDeviceMotionActive { return true }
@@ -54,14 +60,18 @@ import Foundation
   }
 
   @objc public func stop() {
+    controlLock.lock()
+    defer { controlLock.unlock() }
     motion.stopDeviceMotionUpdates()
     activity.stopActivityUpdates()
+    activityRunning = false
   }
 
   private func startActivity() {
-    guard CMMotionActivityManager.isActivityAvailable() else { return }
+    guard !activityRunning, CMMotionActivityManager.isActivityAvailable() else { return }
     let status = CMMotionActivityManager.authorizationStatus()
     guard status != .denied, status != .restricted else { return }
+    activityRunning = true
     activity.startActivityUpdates(to: queue) { [weak self] sample in
       guard let self, let sample else { return }
       let sure = sample.confidence != .low
@@ -98,7 +108,8 @@ import Foundation
   private func publish(_ data: CMDeviceMotion) {
     let gravity = data.gravity
     let rate = data.rotationRate
-    let yaw = rate.x * gravity.x + rate.y * gravity.y + rate.z * gravity.z
+    let rawYaw = rate.x * gravity.x + rate.y * gravity.y + rate.z * gravity.z
+    let yaw = rawYaw.isFinite ? rawYaw : 0
     let heading = LocationManager.shared.latest()
     let hasHeading = NeivJSON.bool(heading ?? [:], "hasHeading")
     let headingValue = NeivJSON.double(heading ?? [:], "heading")
@@ -164,6 +175,10 @@ import Foundation
       stillFor += dt
     } else {
       stillFor = 0
+    }
+    if !corrected.isFinite || !accelBias.isFinite {
+      accelBias = 0
+      return
     }
     if abs(corrected) > 0.12 {
       inertialSpeed = min(55, max(0, inertialSpeed + corrected * dt))
