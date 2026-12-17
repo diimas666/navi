@@ -91,6 +91,7 @@ jest.mock('../src/components/SystemStatus', () => ({StatusIcons: () => null, off
 import {MapScreen} from '../src/screens/MapScreen';
 import {useSessionStore} from '../src/store/sessionStore';
 import {useSettingsStore} from '../src/store/settingsStore';
+import {usePlacesStore} from '../src/store/placesStore';
 
 function lineFrom(lat: number, lon: number, toLat: number, toLon: number): RoutePlan {
   const coordinates: Array<[number, number]> = [];
@@ -164,6 +165,7 @@ beforeEach(() => {
     return [route];
   });
   useSettingsStore.setState({language: 'ru', mapCoach: false});
+  usePlacesStore.setState({places: {}, extra: []});
   useSessionStore.setState({
     origin: null,
     route: null,
@@ -363,6 +365,59 @@ test('× while picking A on the map stops the picking and closes the field', asy
   expect(texts(screen)).toContain('Откуда: Моё местоположение');
   // A tap on the map no longer sets point A.
   expect(mockMapProps.current.onMapPress).toBeUndefined();
+
+  await act(async () => screen.unmount());
+});
+
+test('⇅ swaps the car and B, and swapping back returns to the live position', async () => {
+  let screen!: ReactTestRenderer;
+  await act(async () => {
+    screen = create(<MapScreen navigation={navigation} route={{} as any} />);
+  });
+  await settle();
+
+  await act(async () => button(screen, 'Выбрать точку на карте').props.onPress());
+  await act(async () => mockMapProps.current.onMapPress(POINT_B.longitude, POINT_B.latitude));
+  await settle();
+
+  await act(async () => button(screen, 'Поменять А и Б местами').props.onPress());
+  await settle();
+  // B is now the start, "my location" is the destination.
+  expect(useSessionStore.getState().origin).toMatchObject(POINT_B);
+  const there = useSessionStore.getState().route;
+  expect(there?.coordinates[0]).toEqual([POINT_B.longitude, POINT_B.latitude]);
+  expect(there?.coordinates[there.coordinates.length - 1]).toEqual([CAR.longitude, CAR.latitude]);
+  expect(useSessionStore.getState().destinationName).toBe('Моё местоположение');
+
+  await act(async () => button(screen, 'Поменять А и Б местами').props.onPress());
+  await settle();
+  // Back: the start is the live position again, not a frozen point.
+  expect(useSessionStore.getState().origin).toBeNull();
+  expect(useSessionStore.getState().route?.coordinates[0]).toEqual([CAR.longitude, CAR.latitude]);
+  expect(useSessionStore.getState().destinationLatitude).toBe(POINT_B.latitude);
+  expect(texts(screen)).toContain('Откуда: Моё местоположение');
+
+  await act(async () => screen.unmount());
+});
+
+test('home from saved places becomes point A with one tap', async () => {
+  usePlacesStore.setState({
+    places: {home: {kind: 'home', name: 'вул. Садова, 5', latitude: 46.51, longitude: 30.69}},
+    extra: [],
+  });
+  let screen!: ReactTestRenderer;
+  await act(async () => {
+    screen = create(<MapScreen navigation={navigation} route={{} as any} />);
+  });
+  await settle();
+
+  await act(async () => button(screen, 'Откуда едем?').props.onPress());
+  const home = buttonWithText(screen, 'Дом');
+  await act(async () => home.props.onPress());
+  await settle();
+
+  expect(useSessionStore.getState().origin).toMatchObject({latitude: 46.51, longitude: 30.69, name: 'Дом'});
+  expect(mockMapProps.current.origin).toMatchObject({latitude: 46.51, longitude: 30.69});
 
   await act(async () => screen.unmount());
 });

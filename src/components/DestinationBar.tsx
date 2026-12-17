@@ -28,6 +28,8 @@ import {useSearchHistoryStore} from '../store/searchHistoryStore';
 import {dictate, stopDictation} from '../services/navigation/dictate';
 import {stopManeuverSpeech} from '../services/navigation/speakCue';
 import {useMapStore} from '../store/mapStore';
+import {usePlacesStore} from '../store/placesStore';
+import {SAVED_PLACE_KINDS, savedPlaceTitle} from '../constants/places';
 import {useSessionStore} from '../store/sessionStore';
 import {useUiStore} from '../store/uiStore';
 import {useTheme} from '../theme/ThemeProvider';
@@ -118,6 +120,37 @@ export const DestinationBar = memo(function DestinationBar({
   const latitude = useSessionStore(state => state.displayLatitude);
   const longitude = useSessionStore(state => state.displayLongitude);
   const recents = useSearchHistoryStore(state => state.items);
+  const savedPlaces = usePlacesStore(state => state.places);
+  const extraPlaces = usePlacesStore(state => state.extra);
+  const language = resolveLanguage(useSettingsStore(state => state.language));
+  // Home, work and the driver's own places: one tap makes them point A.
+  const quick: Place[] = isOrigin
+    ? [
+        ...SAVED_PLACE_KINDS.flatMap(kind => {
+          const place = savedPlaces[kind.id];
+          return place
+            ? [
+                {
+                  id: `saved-${kind.id}`,
+                  name: savedPlaceTitle(kind.id, language),
+                  latitude: place.latitude,
+                  longitude: place.longitude,
+                  kind: kind.id,
+                  detail: place.name,
+                },
+              ]
+            : [];
+        }),
+        ...extraPlaces.map(place => ({
+          id: `extra-${place.id}`,
+          name: place.title,
+          latitude: place.latitude,
+          longitude: place.longitude,
+          kind: 'custom',
+          detail: place.name,
+        })),
+      ]
+    : [];
   const here = latitude != null && longitude != null ? {latitude, longitude} : null;
   const shownRecents = recents.filter(item => matchesHistory(item, query));
 
@@ -316,6 +349,24 @@ export const DestinationBar = memo(function DestinationBar({
         <Pressable accessibilityRole="button" onPress={onStop}>
           <Text style={[type.bodyStrong, {color: colors.danger}]}>{copy.destStop}</Text>
         </Pressable>
+      ) : null}
+      {isOrigin && !picking && !target && quick.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always">
+          <View style={styles.quick}>
+            {quick.map(place => (
+              <Pressable
+                key={place.id}
+                accessibilityRole="button"
+                accessibilityLabel={place.name}
+                onPress={() => onTarget(place)}
+                style={[styles.quickChip, {backgroundColor: colors.accentSoft}]}>
+                <Text numberOfLines={1} style={[type.caption, styles.quickText, {color: colors.accent}]}>
+                  {place.name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </ScrollView>
       ) : null}
       {picking ? (
         <Text style={[type.caption, {color: colors.textSecondary}]}>
@@ -651,6 +702,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   originCore: {width: 6, height: 6, borderRadius: 3},
+  quick: {flexDirection: 'row', gap: 8},
+  quickChip: {borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, maxWidth: 180},
+  quickText: {fontWeight: '700'},
   micHead: {
     width: 8,
     height: 12,

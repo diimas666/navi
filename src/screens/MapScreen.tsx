@@ -10,7 +10,7 @@ import {DestinationBar} from '../components/DestinationBar';
 import {HotPlaces} from '../components/HotPlaces';
 import {MapControls} from '../components/MapControls';
 import {NaviMap} from '../components/NaviMap';
-import {OriginChip} from '../components/OriginChip';
+import {OriginChip, SwapButton} from '../components/OriginChip';
 import {ManeuverBanner} from '../components/ManeuverBanner';
 import {MapCoach} from '../components/MapCoach';
 import {TripPanel} from '../components/TripPanel';
@@ -46,6 +46,7 @@ import {useSearchHistoryStore} from '../store/searchHistoryStore';
 import {useObdStore} from '../store/obdStore';
 import {useSessionStore} from '../store/sessionStore';
 import {useSettingsStore} from '../store/settingsStore';
+import {useUiStore} from '../store/uiStore';
 import {haversineMeters} from '../utils/geo';
 import {useTheme} from '../theme/ThemeProvider';
 import {type} from '../theme/typography';
@@ -217,7 +218,10 @@ export function MapScreen({navigation}: Props) {
     setPickingOrigin(false);
     setDriving(false);
     movedAt.current = Date.now();
-    useSearchHistoryStore.getState().remember(place);
+    if (place.kind !== 'here') {
+      // "My location" put in as a destination by ⇅ is not a search the driver made.
+      useSearchHistoryStore.getState().remember(place);
+    }
     useSessionStore.getState().setStops([]);
     useSessionStore.getState().resetRoute();
     useSessionStore.getState().setFollow(false);
@@ -494,6 +498,35 @@ export function MapScreen({navigation}: Props) {
     setPickingOrigin(value => !value);
   }, []);
   const openOrigin = useCallback(() => setOriginOpen(true), []);
+  const swapEnds = useCallback(() => {
+    const session = useSessionStore.getState();
+    const dest = destinationPlace(target, destinationName);
+    if (!dest) {
+      return;
+    }
+    const start = session.origin;
+    let nextDest: Place | null = start;
+    if (!nextDest) {
+      if (session.displayLatitude == null || session.displayLongitude == null) {
+        useUiStore.getState().showToast(uiCopy(useSettingsStore.getState().language).locating);
+        return;
+      }
+      nextDest = {
+        id: `here-${session.displayLongitude.toFixed(5)}-${session.displayLatitude.toFixed(5)}`,
+        name: uiCopy(useSettingsStore.getState().language).originHere,
+        latitude: session.displayLatitude,
+        longitude: session.displayLongitude,
+        kind: 'here',
+      };
+    }
+    // The old destination becomes point A; the old start (A or the car) becomes the destination.
+    // Swapping back to "my location" means the live position again, not a frozen point A.
+    const backHome = dest.kind === 'here';
+    session.setOrigin(backHome ? null : dest);
+    setOriginOpen(!backHome);
+    setPickingOrigin(false);
+    previewRoute(nextDest);
+  }, [destinationName, previewRoute, target]);
   const originTap = useCallback(
     (pressLongitude: number, pressLatitude: number) => {
       chooseOrigin(
@@ -830,8 +863,13 @@ export function MapScreen({navigation}: Props) {
               onSearchClose={closeSearch}
             />
           ) : (
-            <OriginChip onPress={openOrigin} />
+            <OriginChip onPress={openOrigin} onSwap={target ? swapEnds : undefined} />
           )}
+          {showOrigin && target ? (
+            <View style={styles.swapRow}>
+              <SwapButton onPress={swapEnds} />
+            </View>
+          ) : null}
           {route ? (
             <TripPanel
               key={previewKey}
@@ -939,6 +977,7 @@ const styles = StyleSheet.create({
   routeMissingTitle: {...type.bodyStrong, color: '#1C1430', textAlign: 'center'},
   routeMissingNote: {...type.caption, color: '#1C1430', textAlign: 'center'},
   lockNote: {...type.caption},
+  swapRow: {flexDirection: 'row', justifyContent: 'flex-end', marginVertical: -4},
   pickHint: {
     position: 'absolute',
     top: 116,
