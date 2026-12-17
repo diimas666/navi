@@ -80,3 +80,11 @@ test('road-sign remarks and Latin twins never reach the banner', () => {
   expect(abbreviateStreet('Михайлівська вулиця')).toBe('Михайлівська вул.');
   expect(abbreviateStreet('проспект Перемоги')).toBe('просп. Перемоги');
 });
+
+test('the first step names the street, not the compass direction', () => {
+  expect(streetFromInstruction('Вирушайте на північний схід по Торгова вул.')).toBe('Торгова вул.');
+  expect(streetFromInstruction('Вирушайте на північ по вул. Староп ортофранківська'.replace(' ортоф', 'ортоф'))).toBe(
+    'вул. Старопортофранківська',
+  );
+  expect(streetFromInstruction('на південь Дорога обмеженого користування')).toBe('Дорога обмеженого користування');
+});

@@ -28,6 +28,8 @@ import {useSearchHistoryStore} from '../store/searchHistoryStore';
 import {dictate, stopDictation} from '../services/navigation/dictate';
 import {stopManeuverSpeech} from '../services/navigation/speakCue';
 import {useMapStore} from '../store/mapStore';
+import {usePlacesStore} from '../store/placesStore';
+import {SAVED_PLACE_KINDS, savedPlaceTitle} from '../constants/places';
 import {useSessionStore} from '../store/sessionStore';
 import {useUiStore} from '../store/uiStore';
 import {useTheme} from '../theme/ThemeProvider';
@@ -36,6 +38,8 @@ import {formatDistance} from '../utils/format';
 import {haversineMeters} from '../utils/geo';
 
 type Props = {
+  /** 'origin' turns the bar into the "from" field: point A instead of the destination. */
+  kind?: 'destination' | 'origin';
   navigating: boolean;
   picking: boolean;
   target: Place | null;
@@ -49,6 +53,7 @@ type Props = {
 };
 
 export const DestinationBar = memo(function DestinationBar({
+  kind = 'destination',
   navigating,
   picking,
   target,
@@ -62,6 +67,8 @@ export const DestinationBar = memo(function DestinationBar({
 }: Props) {
   const {colors} = useTheme();
   const copy = uiCopy(useSettingsStore(state => state.language));
+  const isOrigin = kind === 'origin';
+  const placeholder = isOrigin ? copy.originWhere : copy.where;
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Place[]>([]);
   const [empty, setEmpty] = useState(false);
@@ -79,12 +86,16 @@ export const DestinationBar = memo(function DestinationBar({
 
   useEffect(() => {
     if (!target) {
+      if (isOrigin) {
+        // Point A was cleared: the field goes back to "my location".
+        setQuery('');
+      }
       return;
     }
     setQuery(target.name);
     setResults([]);
     setEmpty(false);
-  }, [target]);
+  }, [isOrigin, target]);
 
   useEffect(() => {
     const show = (event: {endCoordinates: {height: number}}) => setKeyboard(event.endCoordinates.height);
@@ -109,6 +120,37 @@ export const DestinationBar = memo(function DestinationBar({
   const latitude = useSessionStore(state => state.displayLatitude);
   const longitude = useSessionStore(state => state.displayLongitude);
   const recents = useSearchHistoryStore(state => state.items);
+  const savedPlaces = usePlacesStore(state => state.places);
+  const extraPlaces = usePlacesStore(state => state.extra);
+  const language = resolveLanguage(useSettingsStore(state => state.language));
+  // Home, work and the driver's own places: one tap makes them point A.
+  const quick: Place[] = isOrigin
+    ? [
+        ...SAVED_PLACE_KINDS.flatMap(kind => {
+          const place = savedPlaces[kind.id];
+          return place
+            ? [
+                {
+                  id: `saved-${kind.id}`,
+                  name: savedPlaceTitle(kind.id, language),
+                  latitude: place.latitude,
+                  longitude: place.longitude,
+                  kind: kind.id,
+                  detail: place.name,
+                },
+              ]
+            : [];
+        }),
+        ...extraPlaces.map(place => ({
+          id: `extra-${place.id}`,
+          name: place.title,
+          latitude: place.latitude,
+          longitude: place.longitude,
+          kind: 'custom',
+          detail: place.name,
+        })),
+      ]
+    : [];
   const here = latitude != null && longitude != null ? {latitude, longitude} : null;
   const shownRecents = recents.filter(item => matchesHistory(item, query));
 
@@ -201,7 +243,9 @@ export const DestinationBar = memo(function DestinationBar({
         setResults(houses);
         setEmpty(false);
         setClip(null);
-        onClearTarget?.();
+        if (!isOrigin) {
+          onClearTarget?.();
+        }
         return;
       }
     }
@@ -266,38 +310,67 @@ export const DestinationBar = memo(function DestinationBar({
       <View style={styles.row}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={copy.where}
+          accessibilityLabel={placeholder}
           onPress={openSearch}
           style={[styles.fieldShell, styles.opener, {backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1}]}>
-          <SearchGlyph color={colors.textMuted} />
+          {isOrigin ? <OriginDot color={colors.accent} /> : <SearchGlyph color={colors.textMuted} />}
           <Text numberOfLines={1} style={[styles.openerText, {color: query ? colors.textPrimary : colors.textMuted}]}>
-            {query || copy.where}
+            {query || (isOrigin ? copy.originHere : copy.where)}
           </Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={copy.destPin}
+          accessibilityLabel={isOrigin ? copy.originPin : copy.destPin}
           onPress={onPickToggle}
           style={[styles.iconButton, pinStyle]}>
           <MapPin color={picking ? colors.onAccent : colors.accent} />
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.destGo}
-          disabled={!target}
-          onPress={onGo}
-          style={[styles.iconButton, goStyle]}>
-          <GoArrow color={target ? colors.onAccent : colors.textMuted} />
-        </Pressable>
+        {isOrigin ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.originClear}
+            onPress={onClearTarget}
+            hitSlop={6}
+            style={[styles.iconButton, {backgroundColor: colors.surface, borderColor: colors.border}]}>
+            <Text style={[styles.clear, {color: colors.textPrimary}]}>{'×'}</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.destGo}
+            disabled={!target}
+            onPress={onGo}
+            style={[styles.iconButton, goStyle]}>
+            <GoArrow color={target ? colors.onAccent : colors.textMuted} />
+          </Pressable>
+        )}
       </View>
       {navigating ? (
         <Pressable accessibilityRole="button" onPress={onStop}>
           <Text style={[type.bodyStrong, {color: colors.danger}]}>{copy.destStop}</Text>
         </Pressable>
       ) : null}
+      {isOrigin && !picking && !target && quick.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always">
+          <View style={styles.quick}>
+            {quick.map(place => (
+              <Pressable
+                key={place.id}
+                accessibilityRole="button"
+                accessibilityLabel={place.name}
+                onPress={() => onTarget(place)}
+                style={[styles.quickChip, {backgroundColor: colors.accentSoft}]}>
+                <Text numberOfLines={1} style={[type.caption, styles.quickText, {color: colors.accent}]}>
+                  {place.name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </ScrollView>
+      ) : null}
       {picking ? (
         <Text style={[type.caption, {color: colors.textSecondary}]}>
-          {target ? copy.destMove : copy.destPlace}
+          {isOrigin ? (target ? copy.originMove : copy.originPlace) : target ? copy.destMove : copy.destPlace}
         </Text>
       ) : null}
       {target && query !== target.name ? (
@@ -318,6 +391,7 @@ export const DestinationBar = memo(function DestinationBar({
         topInset={insets.top}
         bottomInset={insets.bottom}
         here={here}
+        placeholder={placeholder}
         onChange={lookup}
         onMic={onMic}
         onChoose={choose}
@@ -340,6 +414,7 @@ function SearchSheet({
   topInset,
   bottomInset,
   here,
+  placeholder,
   onChange,
   onMic,
   onChoose,
@@ -357,6 +432,7 @@ function SearchSheet({
   topInset: number;
   bottomInset: number;
   here: {latitude: number; longitude: number} | null;
+  placeholder: string;
   onChange: (value: string) => void;
   onMic: () => void;
   onChoose: (place: Place) => void;
@@ -406,7 +482,7 @@ function SearchSheet({
                   autoFocus
                   value={query}
                   onChangeText={onChange}
-                  placeholder={copy.where}
+                  placeholder={placeholder}
                   placeholderTextColor={colors.textMuted}
                   autoCorrect={false}
                   spellCheck={false}
@@ -541,6 +617,14 @@ function SearchGlyph({color}: {color: string}) {
   );
 }
 
+function OriginDot({color}: {color: string}) {
+  return (
+    <View style={[styles.originRing, {borderColor: color}]}>
+      <View style={[styles.originCore, {backgroundColor: color}]} />
+    </View>
+  );
+}
+
 function MicGlyph({color}: {color: string}) {
   return (
     <View style={styles.mic}>
@@ -609,6 +693,18 @@ const styles = StyleSheet.create({
     transform: [{rotate: '45deg'}],
   },
   mic: {width: 14, height: 20, alignItems: 'center'},
+  originRing: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  originCore: {width: 6, height: 6, borderRadius: 3},
+  quick: {flexDirection: 'row', gap: 8},
+  quickChip: {borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, maxWidth: 180},
+  quickText: {fontWeight: '700'},
   micHead: {
     width: 8,
     height: 12,

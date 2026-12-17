@@ -211,9 +211,9 @@ export function loadArea(latitude: number, longitude: number): Promise<void> {
     const edges: RoadEdge[] = [];
     const houses: HousePoint[] = [];
     for (const regionId of regionIds) {
-      edges.push(...(await edgesInBox(regionId, boxAround(center, AREA_STREETS_M), false)));
-      edges.push(...(await edgesInBox(regionId, boxAround(center, AREA_MAIN_M), true)));
-      houses.push(...(await housesInBox(regionId, boxAround(center, AREA_HOUSES_M))));
+      append(edges, await edgesInBox(regionId, boxAround(center, AREA_STREETS_M), false));
+      append(edges, await edgesInBox(regionId, boxAround(center, AREA_MAIN_M), true));
+      append(houses, await housesInBox(regionId, boxAround(center, AREA_HOUSES_M)));
     }
     setAreaNetwork(edges.length > 0 ? edgesToNetwork(edges) : null);
     setAreaHouses(houses);
@@ -221,6 +221,13 @@ export function loadArea(latitude: number, longitude: number): Promise<void> {
     areaLoading = null;
   });
   return areaLoading;
+}
+
+/** A spread push passes every row as an argument; Hermes throws RangeError on a city's road graph. */
+function append<T>(target: T[], items: T[]): void {
+  for (const item of items) {
+    target.push(item);
+  }
 }
 
 /** Main roads between the ends and every street near each end, for offline route planning. */
@@ -236,9 +243,9 @@ export async function loadCorridor(points: Point[]): Promise<void> {
   const east = Math.max(...points.map(point => point.longitude)) + 0.12;
   const edges: RoadEdge[] = [];
   for (const regionId of regionIds) {
-    edges.push(...(await edgesInBox(regionId, {south, west, north, east}, true)));
+    append(edges, await edgesInBox(regionId, {south, west, north, east}, true));
     for (const point of points) {
-      edges.push(...(await edgesInBox(regionId, boxAround(point, ENDPOINT_STREETS_M), false)));
+      append(edges, await edgesInBox(regionId, boxAround(point, ENDPOINT_STREETS_M), false));
     }
   }
   setCorridorNetwork(edges.length > 0 ? edgesToNetwork(edges) : null);

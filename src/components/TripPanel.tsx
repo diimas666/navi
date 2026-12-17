@@ -19,6 +19,10 @@ type PreviewProps = {
   place: string;
   roads: string;
   best: boolean;
+  /** Start by itself once the button fills. Off when the route starts at a point the driver picked. */
+  autoGo?: boolean;
+  /** One line under the route summary, such as where the route starts. */
+  note?: string;
   onGo: () => void;
   onCancel: () => void;
 };
@@ -56,6 +60,7 @@ export function TripPanel(props: Props) {
   const armed = useRef(false);
   const onGoRef = useRef<() => void>(() => undefined);
   const wake = props.mode === 'drive' ? props.wake ?? 0 : 0;
+  const autoGo = props.mode === 'preview' ? props.autoGo !== false : false;
   if (props.mode === 'preview') {
     onGoRef.current = props.onGo;
   }
@@ -69,6 +74,13 @@ export function TripPanel(props: Props) {
     armed.current = true;
     fill.setValue(0);
     scale.setValue(1);
+    if (!autoGo) {
+      // The driver is only looking at a route from point A: nothing starts by itself.
+      run.current = null;
+      return () => {
+        armed.current = false;
+      };
+    }
     const anim = Animated.timing(fill, {
       toValue: 1,
       duration: GO_FILL_MS,
@@ -90,7 +102,7 @@ export function TripPanel(props: Props) {
       armed.current = false;
       anim.stop();
     };
-  }, [fill, props.mode, scale]);
+  }, [autoGo, fill, props.mode, scale]);
 
   useEffect(() => {
     if (props.mode !== 'drive' || menu) {
@@ -146,6 +158,11 @@ export function TripPanel(props: Props) {
           {roads}
         </Text>
         <Text style={[styles.note, {color: colors.textMuted}]}>{props.best ? copy.bestRoute : copy.otherRoute}</Text>
+        {props.note ? (
+          <Text numberOfLines={2} style={[styles.note, {color: colors.accent}]}>
+            {props.note}
+          </Text>
+        ) : null}
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"

@@ -11,10 +11,12 @@ import {resolveLanguage} from '../i18n/settingsCopy';
 import type {MainTabParamList, RootStackParamList} from '../navigation/types';
 import {saveTrips} from '../services/trips/TripRepository';
 import {enrichTrip, looksLikeAddress, preferPlace, reversePlace} from '../services/trips/tripPlace';
+import {isCountedTrip, tripTotals} from '../services/trips/tripCount';
 import {tripInSpan, type TripSpan} from '../services/trips/tripSpan';
 import {useSettingsStore} from '../store/settingsStore';
 import {useTripStore} from '../store/tripStore';
 import {useTheme} from '../theme/ThemeProvider';
+import {formatDistance, formatTravel, speedUnitLabel} from '../utils/format';
 import {type} from '../theme/typography';
 
 type Props = CompositeScreenProps<
@@ -32,10 +34,11 @@ export function TripsScreen({navigation}: Props) {
   const [span, setSpan] = useState<TripSpan>('all');
   const [menu, setMenu] = useState(false);
   const tried = useRef(new Set<string>());
-  const described = useMemo(() => trips.map(enrichTrip), [trips]);
+  const described = useMemo(() => trips.filter(isCountedTrip).map(enrichTrip), [trips]);
   const visible = described
     .filter(trip => tripInSpan(trip.startedAt, span, Date.now()))
     .sort((left, right) => right.startedAt - left.startedAt);
+  const totals = tripTotals(visible);
   const labels: Record<TripSpan, string> = {
     all: copy.tripAll,
     today: copy.tripToday,
@@ -98,55 +101,72 @@ export function TripsScreen({navigation}: Props) {
           style={styles.scrim}
         />
       ) : null}
-      <View style={styles.top}>
-        <View style={styles.topSide} />
-        <Text style={[styles.header, {color: colors.textPrimary}]}>{copy.tabTrips}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.tripFilter}
-          onPress={() => setMenu(open => !open)}
-          style={styles.topSide}>
-          <FilterGlyph active={span !== 'all'} />
-        </Pressable>
-      </View>
-      {menu ? (
-        <View style={[styles.menuWrap, {shadowColor: colors.textPrimary}]}>
-          <View style={[styles.menu, {backgroundColor: colors.surface}]}>
-            {SPANS.map((item, index) => (
-              <Pressable
-                key={item}
-                accessibilityRole="button"
-                onPress={() => {
-                  setSpan(item);
-                  setMenu(false);
-                }}
-                style={[
-                  span === item ? [styles.menuOn, {backgroundColor: colors.accentSoft}] : styles.menuRow,
-                  index === 0 ? styles.menuFirst : null,
-                  index === SPANS.length - 1 ? styles.menuLast : null,
-                ]}>
-                <Text style={span === item ? [styles.menuOnText, {color: colors.accent}] : [styles.menuText, {color: colors.textPrimary}]}>
-                  {labels[item]}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+      <View style={styles.topBlock}>
+        <View style={styles.top}>
+          <View style={styles.topSide} />
+          <Text style={[styles.header, {color: colors.textPrimary}]}>{copy.tabTrips}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.tripFilter}
+            onPress={() => setMenu(open => !open)}
+            style={styles.topSide}>
+            <FilterGlyph active={span !== 'all'} />
+          </Pressable>
         </View>
-      ) : null}
+        {menu ? (
+          <View style={[styles.menuWrap, {shadowColor: colors.textPrimary}]}>
+            <View style={[styles.menu, {backgroundColor: colors.surface}]}>
+              {SPANS.map((item, index) => (
+                <Pressable
+                  key={item}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSpan(item);
+                    setMenu(false);
+                  }}
+                  style={[
+                    span === item ? [styles.menuOn, {backgroundColor: colors.accentSoft}] : styles.menuRow,
+                    index === 0 ? styles.menuFirst : null,
+                    index === SPANS.length - 1 ? styles.menuLast : null,
+                  ]}>
+                  <Text style={span === item ? [styles.menuOnText, {color: colors.accent}] : [styles.menuText, {color: colors.textPrimary}]}>
+                    {labels[item]}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </View>
       <FlatList
         data={visible}
         keyExtractor={item => item.id}
         onScrollBeginDrag={() => setMenu(false)}
         contentContainerStyle={visible.length === 0 ? styles.emptyList : styles.list}
+        ListHeaderComponent={
+          visible.length > 0 ? (
+            <View style={[styles.totals, {backgroundColor: colors.surface}]}>
+              <Text style={[styles.totalsSpan, {color: colors.textMuted}]}>{labels[span]}</Text>
+              <View style={styles.totalsRow}>
+                <Total value={String(totals.count)} label={copy.tripTotalCount} />
+                <Total value={formatDistance(totals.distanceM)} />
+                <Total value={formatTravel(totals.durationS, copy.hours, copy.minutes)} />
+                {totals.averageKmh != null ? (
+                  <Total value={`${totals.averageKmh} ${speedUnitLabel()}`} label={copy.tripTotalAverage} />
+                ) : null}
+              </View>
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
           <View style={styles.empty}>
             <View style={styles.clock}>
               <View style={styles.hand} />
             </View>
             <Text style={[styles.emptyTitle, {color: colors.textPrimary}]}>
-              {trips.length === 0 ? copy.tripsEmpty : copy.tripEmptySpan}
+              {described.length === 0 ? copy.tripsEmpty : copy.tripEmptySpan}
             </Text>
-            {trips.length === 0 ? (
+            {described.length === 0 ? (
               <Text style={[styles.emptyBody, {color: colors.textMuted}]}>{copy.tripsEmptyBody}</Text>
             ) : null}
           </View>
@@ -184,6 +204,18 @@ async function nameEnds(
   };
 }
 
+function Total({value, label}: {value: string; label?: string}) {
+  const {colors} = useTheme();
+  return (
+    <View style={styles.total}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.totalValue, {color: colors.textPrimary}]}>
+        {value}
+      </Text>
+      {label ? <Text style={[styles.totalLabel, {color: colors.textMuted}]}>{label}</Text> : null}
+    </View>
+  );
+}
+
 function FilterGlyph({active}: {active: boolean}) {
   const {colors} = useTheme();
   const color = active ? colors.accent : colors.textPrimary;
@@ -198,7 +230,9 @@ function FilterGlyph({active}: {active: boolean}) {
 
 const styles = StyleSheet.create({
   screen: {flex: 1},
-  top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, zIndex: 5},
+  // The filter menu hangs from this block, so it always opens right under the header, below the safe area.
+  topBlock: {zIndex: 5},
+  top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8},
   topSide: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
   header: {
     flex: 1,
@@ -217,8 +251,8 @@ const styles = StyleSheet.create({
   },
   menuWrap: {
     position: 'absolute',
-    top: 52,
-    right: 16,
+    top: 48,
+    right: 12,
     zIndex: 4,
     width: 168,
     borderRadius: 16,
@@ -238,6 +272,12 @@ const styles = StyleSheet.create({
   menuText: {fontSize: 16, fontWeight: '600'},
   menuOnText: {fontSize: 16, fontWeight: '700'},
   list: {paddingHorizontal: 16, gap: 10, paddingBottom: 120},
+  totals: {borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12, gap: 6},
+  totalsSpan: {fontSize: 13, fontWeight: '700'},
+  totalsRow: {flexDirection: 'row', gap: 8},
+  total: {flex: 1, gap: 2},
+  totalValue: {fontSize: 17, fontWeight: '800'},
+  totalLabel: {fontSize: 12, fontWeight: '600'},
   emptyList: {flexGrow: 1, justifyContent: 'center', paddingHorizontal: 32, paddingBottom: 80},
   empty: {alignItems: 'center', gap: 10},
   clock: {

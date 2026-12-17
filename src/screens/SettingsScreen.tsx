@@ -17,8 +17,9 @@ import type {CompositeScreenProps} from '@react-navigation/native';
 import type {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 
-import {Card, RangeBar, SectionLabel, SettingsRow} from '../components/settings/SettingsChrome';
+import {Card, RangeBar, SectionLabel, Segment, SettingsRow} from '../components/settings/SettingsChrome';
 import {APP_VERSION} from '../constants/app';
+import {lastErrorNote} from '../services/errors/crashGuard';
 import {resolveLanguage, settingsCopy} from '../i18n/settingsCopy';
 import type {MainTabParamList, RootStackParamList} from '../navigation/types';
 import {useObdStore} from '../store/obdStore';
@@ -38,13 +39,11 @@ export function SettingsScreen({navigation}: Props) {
   const {colors} = useTheme();
   const settings = useSettingsStore();
   const obdReady = useObdStore(state => state.state === 'ready');
-  const [languageOpen, setLanguageOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
-  const languageRow = useRef<ComponentRef<typeof View>>(null);
   const themeRow = useRef<ComponentRef<typeof View>>(null);
   const t = settingsCopy(resolveLanguage(settings.language));
-  const openMenu = (row: typeof languageRow, show: (open: boolean) => void) => {
+  const openMenu = (row: typeof themeRow, show: (open: boolean) => void) => {
     const node = row.current;
     if (!node) {
       setMenuAnchor(null);
@@ -56,16 +55,19 @@ export function SettingsScreen({navigation}: Props) {
       show(true);
     });
   };
-  const languageName =
-    settings.language === 'ru' ? t.russian : settings.language === 'system' ? t.likeSystem : t.ukrainian;
 
   const invite = () => {
     Share.share({message: t.inviteMessage}).catch(() => undefined);
   };
   const writeSupport = (subject: string, body: string) => {
-    const note = `${body}\n${t.version}: ${APP_VERSION}\n${Platform.OS} ${Platform.Version}`;
-    const url = `mailto:uu36548@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(note)}`;
-    Linking.openURL(url).catch(() => useUiStore.getState().showToast(t.mailFail));
+    lastErrorNote()
+      .catch(() => '')
+      .then(diagnostics => {
+        const note = `${body}\n${t.version}: ${APP_VERSION}\n${Platform.OS} ${Platform.Version}${diagnostics}`;
+        const url = `mailto:uu36548@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(note)}`;
+        return Linking.openURL(url);
+      })
+      .catch(() => useUiStore.getState().showToast(t.mailFail));
   };
 
   return (
@@ -77,31 +79,40 @@ export function SettingsScreen({navigation}: Props) {
           <Text style={[styles.langHeadText, {color: colors.textPrimary}]}>{t.language}</Text>
         </View>
         <Card>
-          <View ref={languageRow} collapsable={false}>
-            <SettingsRow
-              title={t.language}
-              trailing={<Text style={[styles.link, {color: colors.accent}]}>{languageName}</Text>}
-              onPress={() => openMenu(languageRow, setLanguageOpen)}
-            />
-          </View>
+          <Segment
+            value={settings.language}
+            options={[
+              {id: 'uk', label: t.ukrainian},
+              {id: 'ru', label: t.russian},
+              {id: 'system', label: t.likeSystem},
+            ]}
+            onChange={id => settings.setLanguage(id as typeof settings.language)}
+          />
           <Text style={[styles.note, {color: colors.textMuted}]}>{t.permissionNote}</Text>
         </Card>
-        <ChoiceMenu
-          open={languageOpen}
-          value={settings.language}
-          title={t.language}
-          anchor={menuAnchor}
-          options={[
-            {id: 'system', label: t.likeSystem},
-            {id: 'uk', label: t.ukrainian},
-            {id: 'ru', label: t.russian},
-          ]}
-          onClose={() => setLanguageOpen(false)}
-          onSelect={language => {
-            settings.setLanguage(language);
-            setLanguageOpen(false);
-          }}
-        />
+
+        <IconHeading icon="map" title={t.routeSection} />
+        <Card>
+          <Segment
+            value={settings.routePref}
+            options={[
+              {id: 'faster', label: t.routeFaster},
+              {id: 'shorter', label: t.routeShorter},
+              {id: 'noHighway', label: t.routeNoHighway},
+            ]}
+            onChange={id => settings.setRoutePref(id as typeof settings.routePref)}
+          />
+          <Text style={[styles.note, {color: colors.textMuted}]}>{t.routeNote}</Text>
+          <View style={styles.split}>
+            <Text style={[styles.ink, {color: colors.textPrimary}]}>{t.voiceHints}</Text>
+            <Switch
+              value={settings.voice}
+              onValueChange={settings.setVoice}
+              trackColor={{false: colors.border, true: colors.accent}}
+              thumbColor={colors.white}
+            />
+          </View>
+        </Card>
 
         <SectionLabel title={t.adapterSection} />
         <Card>

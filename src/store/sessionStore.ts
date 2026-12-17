@@ -32,6 +32,9 @@ type SessionState = {
   lockHeading: number;
   /** The driver placed the car by hand ("I am here"). */
   manualHere: boolean;
+  /** Start point A the driver picked for the route. Null means the route starts at the car. */
+  origin: Place | null;
+  setOrigin: (origin: Place | null) => void;
   setManualHere: (manual: boolean) => void;
   setSnapshot: (snapshot: NativeSnapshot) => void;
   setDisplay: (latitude: number, longitude: number, roadName: string | null, applied: boolean, crossTrackM: number | null) => void;
@@ -85,16 +88,23 @@ export const useSessionStore = create<SessionState>(set => ({
   lockLongitude: null,
   lockHeading: 0,
   manualHere: false,
+  origin: null,
+  setOrigin: origin => set({origin}),
   setManualHere: manualHere => set({manualHere}),
   setSnapshot: snapshot => set({snapshot}),
   setDisplay: (displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM) =>
-    set({displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM}),
+    validPoint(displayLatitude, displayLongitude)
+      ? set({displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM})
+      : undefined,
   setLiveFix: (snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM) =>
-    set(state =>
-      liveFixQuiet(state, snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM)
+    set(state => {
+      if (!validPoint(displayLatitude, displayLongitude)) {
+        return {snapshot};
+      }
+      return liveFixQuiet(state, snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM)
         ? state
-        : {snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM},
-    ),
+        : {snapshot, displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM};
+    }),
   setRoute: (route, destinationName, at) =>
     set({
       route,
@@ -134,6 +144,13 @@ export const useSessionStore = create<SessionState>(set => ({
       routeNote: null,
     }),
 }));
+
+/** The marker and camera go straight to MapLibre, which aborts on NaN or out-of-range points. */
+function validPoint(latitude: number, longitude: number): boolean {
+  return (
+    Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+  );
+}
 
 export function trustLabel(trust: TrustLevel): string {
   const copy = uiCopy(useSettingsStore.getState().language);

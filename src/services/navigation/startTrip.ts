@@ -16,6 +16,7 @@ import {useSettingsStore} from '../../store/settingsStore';
 import {matchesStreet} from '../maps/addressQuery';
 import {snapPlaceToHouse} from '../maps/houses';
 import {planThroughStops} from './joinPlans';
+import {routeOrigin} from './routeOrigin';
 
 export type TripStart = 'ok' | 'denied' | 'failed' | 'missing';
 
@@ -46,21 +47,40 @@ export async function startTripTo(
 ): Promise<TripStart> {
   const session = useSessionStore.getState();
   place = snapPlaceToHouse(place);
-  const here = await hereNow();
-  const originLat = here?.latitude ?? session.displayLatitude ?? origin?.latitude ?? null;
-  const originLon = here?.longitude ?? session.displayLongitude ?? origin?.longitude ?? null;
-  if (originLat == null || originLon == null) {
+  // A start point picked by hand does not need the phone's fix at all.
+  const here = session.origin ? null : await hereNow();
+  const shown =
+    session.displayLatitude != null && session.displayLongitude != null
+      ? {latitude: session.displayLatitude, longitude: session.displayLongitude}
+      : null;
+  const start = routeOrigin(session.origin, here, shown, origin);
+  if (!start) {
     useUiStore.getState().showToast(tripText().noGps);
     return 'denied';
   }
+  const originLat = start.latitude;
+  const originLon = start.longitude;
   if (
-    session.displayLatitude == null ||
-    session.displayLongitude == null ||
-    haversineMeters(session.displayLatitude, session.displayLongitude, originLat, originLon) > 400
+    !start.custom &&
+    (session.displayLatitude == null ||
+      session.displayLongitude == null ||
+      haversineMeters(session.displayLatitude, session.displayLongitude, originLat, originLon) > 400)
   ) {
     useSessionStore.getState().setDisplay(originLat, originLon, null, false, null);
   }
-  const routes = await collectRoutes(originLat, originLon, place.latitude, place.longitude, place.name);
+  const routes = await collectRoutes(
+    originLat,
+    originLon,
+    place.latitude,
+    place.longitude,
+    place.name,
+    start.custom,
+  );
+  const current = useSessionStore.getState().origin;
+  if (!sameOrigin(current, session.origin)) {
+    // The driver changed point A while this route was being built. The newer request wins.
+    return 'failed';
+  }
   const planned = routes[0];
   if (!planned) {
     const note = tripText().noRoute;
@@ -123,10 +143,12 @@ async function collectRoutes(
   destinationLat: number,
   destinationLon: number,
   placeName = '',
+  customStart = false,
 ): Promise<RoutePlan[]> {
   const from = {latitude: originLat, longitude: originLon};
   const straight = haversineMeters(originLat, originLon, destinationLat, destinationLon);
-  const heading = departHeading();
+  // The car's own course says nothing about a start point somewhere else.
+  const heading = customStart ? null : departHeading();
   const stops = dropPassedStops(useSessionStore.getState().stops, originLat, originLon);
   if (stops.length !== useSessionStore.getState().stops.length) {
     useSessionStore.getState().setStops(stops);
@@ -193,6 +215,13 @@ async function collectRoutes(
   }
   const guide = guideRoute(originLat, originLon, destinationLat, destinationLon, placeName);
   return guide ? [guide] : [];
+}
+
+function sameOrigin(left: Place | null, right: Place | null): boolean {
+  if (!left || !right) {
+    return left === right;
+  }
+  return left.latitude === right.latitude && left.longitude === right.longitude;
 }
 
 function isLongLoop(route: RoutePlan | undefined, straight: number): boolean {

@@ -120,6 +120,7 @@ import Darwin
   }
 
   @objc public func connect(_ deviceId: String, completion: @escaping (Bool) -> Void) {
+    finishConnect(false)
     resetLink()
     connectCompletion = completion
     publishState("connecting", "Підключення")
