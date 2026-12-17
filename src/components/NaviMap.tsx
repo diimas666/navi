@@ -96,6 +96,8 @@ type Props = {
   destination?: {longitude: number; latitude: number; name?: string} | null;
   destinationPin?: boolean;
   stops?: Array<{longitude: number; latitude: number; name?: string}>;
+  /** Start point A the driver picked instead of the car position. */
+  origin?: {longitude: number; latitude: number; name?: string} | null;
   tracking?: boolean;
   headingUp?: boolean;
   fitToken?: number;
@@ -125,6 +127,7 @@ export const NaviMap = memo(function NaviMap({
   destination,
   destinationPin,
   stops = [],
+  origin = null,
   tracking,
   headingUp = true,
   fitToken = 0,
@@ -889,6 +892,26 @@ export const NaviMap = memo(function NaviMap({
             </View>
           </Marker>
         ))}
+        {origin && !tracking ? (
+          <Marker
+            key={`origin-${origin.longitude}-${origin.latitude}`}
+            id="origin"
+            lngLat={[origin.longitude, origin.latitude]}
+            anchor="center">
+            <View style={styles.stopWrap}>
+              {origin.name ? (
+                <View style={styles.destName}>
+                  <Text numberOfLines={1} style={styles.destNameText}>
+                    {origin.name}
+                  </Text>
+                </View>
+              ) : null}
+              <View style={styles.originPin}>
+                <Text style={styles.stopLetter}>A</Text>
+              </View>
+            </View>
+          </Marker>
+        ) : null}
         {destination ? (
           <Marker
             key={`${destination.longitude}-${destination.latitude}`}
@@ -1129,6 +1152,16 @@ const styles = StyleSheet.create({
     height: 28,
     borderRadius: 14,
     backgroundColor: '#6B4EE0',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  originPin: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#1F9D63',
     borderWidth: 3,
     borderColor: '#FFFFFF',
     alignItems: 'center',

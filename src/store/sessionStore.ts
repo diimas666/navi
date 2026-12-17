@@ -32,6 +32,9 @@ type SessionState = {
   lockHeading: number;
   /** The driver placed the car by hand ("I am here"). */
   manualHere: boolean;
+  /** Start point A the driver picked for the route. Null means the route starts at the car. */
+  origin: Place | null;
+  setOrigin: (origin: Place | null) => void;
   setManualHere: (manual: boolean) => void;
   setSnapshot: (snapshot: NativeSnapshot) => void;
   setDisplay: (latitude: number, longitude: number, roadName: string | null, applied: boolean, crossTrackM: number | null) => void;
@@ -85,6 +88,8 @@ export const useSessionStore = create<SessionState>(set => ({
   lockLongitude: null,
   lockHeading: 0,
   manualHere: false,
+  origin: null,
+  setOrigin: origin => set({origin}),
   setManualHere: manualHere => set({manualHere}),
   setSnapshot: snapshot => set({snapshot}),
   setDisplay: (displayLatitude, displayLongitude, roadName, roadApplied, crossTrackM) =>

@@ -36,6 +36,8 @@ import {formatDistance} from '../utils/format';
 import {haversineMeters} from '../utils/geo';
 
 type Props = {
+  /** 'origin' turns the bar into the "from" field: point A instead of the destination. */
+  kind?: 'destination' | 'origin';
   navigating: boolean;
   picking: boolean;
   target: Place | null;
@@ -49,6 +51,7 @@ type Props = {
 };
 
 export const DestinationBar = memo(function DestinationBar({
+  kind = 'destination',
   navigating,
   picking,
   target,
@@ -62,6 +65,8 @@ export const DestinationBar = memo(function DestinationBar({
 }: Props) {
   const {colors} = useTheme();
   const copy = uiCopy(useSettingsStore(state => state.language));
+  const isOrigin = kind === 'origin';
+  const placeholder = isOrigin ? copy.originWhere : copy.where;
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Place[]>([]);
   const [empty, setEmpty] = useState(false);
@@ -79,12 +84,16 @@ export const DestinationBar = memo(function DestinationBar({
 
   useEffect(() => {
     if (!target) {
+      if (isOrigin) {
+        // Point A was cleared: the field goes back to "my location".
+        setQuery('');
+      }
       return;
     }
     setQuery(target.name);
     setResults([]);
     setEmpty(false);
-  }, [target]);
+  }, [isOrigin, target]);
 
   useEffect(() => {
     const show = (event: {endCoordinates: {height: number}}) => setKeyboard(event.endCoordinates.height);
@@ -201,7 +210,9 @@ export const DestinationBar = memo(function DestinationBar({
         setResults(houses);
         setEmpty(false);
         setClip(null);
-        onClearTarget?.();
+        if (!isOrigin) {
+          onClearTarget?.();
+        }
         return;
       }
     }
@@ -266,29 +277,44 @@ export const DestinationBar = memo(function DestinationBar({
       <View style={styles.row}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={copy.where}
+          accessibilityLabel={placeholder}
           onPress={openSearch}
           style={[styles.fieldShell, styles.opener, {backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1}]}>
-          <SearchGlyph color={colors.textMuted} />
+          {isOrigin ? <OriginDot color={colors.accent} /> : <SearchGlyph color={colors.textMuted} />}
           <Text numberOfLines={1} style={[styles.openerText, {color: query ? colors.textPrimary : colors.textMuted}]}>
-            {query || copy.where}
+            {query || (isOrigin ? copy.originHere : copy.where)}
           </Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={copy.destPin}
+          accessibilityLabel={isOrigin ? copy.originPin : copy.destPin}
           onPress={onPickToggle}
           style={[styles.iconButton, pinStyle]}>
           <MapPin color={picking ? colors.onAccent : colors.accent} />
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.destGo}
-          disabled={!target}
-          onPress={onGo}
-          style={[styles.iconButton, goStyle]}>
-          <GoArrow color={target ? colors.onAccent : colors.textMuted} />
-        </Pressable>
+        {isOrigin ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.originClear}
+            disabled={!target}
+            onPress={onClearTarget}
+            style={[
+              styles.iconButton,
+              {backgroundColor: colors.surface, borderColor: colors.border},
+              !target && styles.dimmed,
+            ]}>
+            <Text style={[styles.clear, {color: colors.textPrimary}]}>{'×'}</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.destGo}
+            disabled={!target}
+            onPress={onGo}
+            style={[styles.iconButton, goStyle]}>
+            <GoArrow color={target ? colors.onAccent : colors.textMuted} />
+          </Pressable>
+        )}
       </View>
       {navigating ? (
         <Pressable accessibilityRole="button" onPress={onStop}>
@@ -297,7 +323,7 @@ export const DestinationBar = memo(function DestinationBar({
       ) : null}
       {picking ? (
         <Text style={[type.caption, {color: colors.textSecondary}]}>
-          {target ? copy.destMove : copy.destPlace}
+          {isOrigin ? (target ? copy.originMove : copy.originPlace) : target ? copy.destMove : copy.destPlace}
         </Text>
       ) : null}
       {target && query !== target.name ? (
@@ -318,6 +344,7 @@ export const DestinationBar = memo(function DestinationBar({
         topInset={insets.top}
         bottomInset={insets.bottom}
         here={here}
+        placeholder={placeholder}
         onChange={lookup}
         onMic={onMic}
         onChoose={choose}
@@ -340,6 +367,7 @@ function SearchSheet({
   topInset,
   bottomInset,
   here,
+  placeholder,
   onChange,
   onMic,
   onChoose,
@@ -357,6 +385,7 @@ function SearchSheet({
   topInset: number;
   bottomInset: number;
   here: {latitude: number; longitude: number} | null;
+  placeholder: string;
   onChange: (value: string) => void;
   onMic: () => void;
   onChoose: (place: Place) => void;
@@ -406,7 +435,7 @@ function SearchSheet({
                   autoFocus
                   value={query}
                   onChangeText={onChange}
-                  placeholder={copy.where}
+                  placeholder={placeholder}
                   placeholderTextColor={colors.textMuted}
                   autoCorrect={false}
                   spellCheck={false}
@@ -541,6 +570,14 @@ function SearchGlyph({color}: {color: string}) {
   );
 }
 
+function OriginDot({color}: {color: string}) {
+  return (
+    <View style={[styles.originRing, {borderColor: color}]}>
+      <View style={[styles.originCore, {backgroundColor: color}]} />
+    </View>
+  );
+}
+
 function MicGlyph({color}: {color: string}) {
   return (
     <View style={styles.mic}>
@@ -609,6 +646,16 @@ const styles = StyleSheet.create({
     transform: [{rotate: '45deg'}],
   },
   mic: {width: 14, height: 20, alignItems: 'center'},
+  originRing: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  originCore: {width: 6, height: 6, borderRadius: 3},
+  dimmed: {opacity: 0.4},
   micHead: {
     width: 8,
     height: 12,

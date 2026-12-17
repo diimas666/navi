@@ -10,6 +10,7 @@ import {DestinationBar} from '../components/DestinationBar';
 import {HotPlaces} from '../components/HotPlaces';
 import {MapControls} from '../components/MapControls';
 import {NaviMap} from '../components/NaviMap';
+import {OriginChip} from '../components/OriginChip';
 import {ManeuverBanner} from '../components/ManeuverBanner';
 import {MapCoach} from '../components/MapCoach';
 import {TripPanel} from '../components/TripPanel';
@@ -18,6 +19,7 @@ import {offRoadEta, StatusIcons} from '../components/SystemStatus';
 import type {Place, RoutePlan, TrustLevel} from '../models/domain';
 import NativeTripSession from '../native/NativeTripSession';
 import {confirmTrip, startTripTo} from '../services/navigation/startTrip';
+import {originFromMap, stopsForDeparture} from '../services/navigation/routeOrigin';
 import {saveSettings, selectPersisted} from '../services/settings/SettingsRepository';
 import {lineOffsetM, nextCues, progressAlong, type ManeuverCue} from '../services/navigation/maneuver';
 import {streetFromInstruction} from '../services/navigation/instruction';
@@ -85,6 +87,10 @@ export function MapScreen({navigation}: Props) {
   const [picking, setPicking] = useState(false);
   const [placing, setPlacing] = useState(false);
   const manualHere = useSessionStore(state => state.manualHere);
+  const origin = useSessionStore(state => state.origin);
+  const [originOpen, setOriginOpen] = useState(false);
+  const [pickingOrigin, setPickingOrigin] = useState(false);
+  const showOrigin = originOpen || origin != null;
   const [driving, setDriving] = useState(false);
   const [target, setTarget] = useState<Place | null>(null);
   const [keyboard, setKeyboard] = useState(0);
@@ -208,6 +214,7 @@ export function MapScreen({navigation}: Props) {
     place = snapPlaceToHouse(place);
     setTarget(place);
     setPicking(false);
+    setPickingOrigin(false);
     setDriving(false);
     movedAt.current = Date.now();
     useSearchHistoryStore.getState().remember(place);
@@ -277,7 +284,7 @@ export function MapScreen({navigation}: Props) {
       .catch(() => undefined);
   }, [destinationName, target]);
 
-  const depart = useCallback(() => {
+  const goLive = useCallback(() => {
     confirmTrip().catch(() => undefined);
     setHeadingUp(true);
     zoomRef.current = zoomFor(useSettingsStore.getState().baseZoom, useSessionStore.getState().snapshot?.speedMps ?? 0);
@@ -295,6 +302,39 @@ export function MapScreen({navigation}: Props) {
     }
   }, [destinationName, target]);
 
+  const depart = useCallback(() => {
+    const session = useSessionStore.getState();
+    const start = session.origin;
+    const dest = destinationPlace(target, destinationName);
+    if (!start || !dest) {
+      goLive();
+      return;
+    }
+    // Live guidance follows the car. Point A becomes the first stop, so the car is led to A and then to B.
+    const before = session.stops;
+    const car =
+      session.displayLatitude != null && session.displayLongitude != null
+        ? {latitude: session.displayLatitude, longitude: session.displayLongitude}
+        : null;
+    session.setStops(stopsForDeparture(start, before, car));
+    session.setOrigin(null);
+    setOriginOpen(false);
+    setPickingOrigin(false);
+    startTripTo(dest)
+      .then(result => {
+        if (result === 'ok') {
+          goLive();
+          return;
+        }
+        // No route from the car: keep the A→B preview as it was.
+        const now = useSessionStore.getState();
+        now.setStops(before);
+        now.setOrigin(start);
+        startTripTo(dest).catch(() => undefined);
+      })
+      .catch(() => undefined);
+  }, [destinationName, goLive, target]);
+
   const cancelTrip = useCallback(() => {
     if (arriveHold.current) {
       clearTimeout(arriveHold.current);
@@ -308,6 +348,9 @@ export function MapScreen({navigation}: Props) {
     setBuildings3d(false);
     setTarget(null);
     setPicking(false);
+    setPickingOrigin(false);
+    setOriginOpen(false);
+    useSessionStore.getState().setOrigin(null);
     useSessionStore.getState().resetRoute();
     clearOpenNav().catch(() => undefined);
     NativeTripSession?.stopNavigation();
@@ -414,12 +457,49 @@ export function MapScreen({navigation}: Props) {
   const pickPreviewRoute = useCallback((picked: RoutePlan) => chooseRoute(picked, driving), [driving]);
   const togglePicking = useCallback(() => {
     setPlacing(false);
+    setPickingOrigin(false);
     setPicking(value => !value);
   }, []);
   const onHere = useCallback(() => {
     setPicking(false);
+    setPickingOrigin(false);
     setPlacing(value => !value);
   }, []);
+  const chooseOrigin = useCallback(
+    (place: Place) => {
+      const start = snapPlaceToHouse(place);
+      setPickingOrigin(false);
+      setOriginOpen(true);
+      useSearchHistoryStore.getState().remember(start);
+      useSessionStore.getState().setOrigin(start);
+      if (target) {
+        previewRoute(target);
+      }
+    },
+    [previewRoute, target],
+  );
+  const clearOrigin = useCallback(() => {
+    setPickingOrigin(false);
+    setOriginOpen(false);
+    useSessionStore.getState().setOrigin(null);
+    if (target) {
+      previewRoute(target);
+    }
+  }, [previewRoute, target]);
+  const toggleOriginPicking = useCallback(() => {
+    setPlacing(false);
+    setPicking(false);
+    setPickingOrigin(value => !value);
+  }, []);
+  const openOrigin = useCallback(() => setOriginOpen(true), []);
+  const originTap = useCallback(
+    (pressLongitude: number, pressLatitude: number) => {
+      chooseOrigin(
+        originFromMap(pressLatitude, pressLongitude, uiCopy(useSettingsStore.getState().language).originPoint),
+      );
+    },
+    [chooseOrigin],
+  );
   const placeTap = useCallback(
     (pressLongitude: number, pressLatitude: number) => {
       setPlacing(false);
@@ -595,7 +675,8 @@ export function MapScreen({navigation}: Props) {
         destination={target}
         destinationPin={target?.kind === 'pin'}
         stops={stops}
-        onMapPress={placing ? placeTap : picking ? handleMapPress : undefined}
+        origin={driving ? null : origin}
+        onMapPress={placing ? placeTap : pickingOrigin ? originTap : picking ? handleMapPress : undefined}
         onPlaceGo={onPlaceGo}
         onGesture={onGesture}
         onUserMove={onUserMove}
@@ -693,7 +774,11 @@ export function MapScreen({navigation}: Props) {
           }}
         />
       ) : null}
-      {picking && !placing ? (
+      {pickingOrigin && !placing ? (
+        <Pressable accessibilityRole="button" onPress={() => setPickingOrigin(false)} style={styles.pickHint}>
+          <Text style={styles.pickHintText}>{copy.originPlace} ×</Text>
+        </Pressable>
+      ) : picking && !placing ? (
         <View style={styles.pickHint}>
           <Text style={styles.pickHintText}>{copy.tapMap}</Text>
         </View>
@@ -728,6 +813,23 @@ export function MapScreen({navigation}: Props) {
       ) : (
         <BottomSheet aboveTabs lift={searching ? 0 : keyboard}>
           {locked ? <Text style={[styles.lockNote, {color: colors.textSecondary}]}>{copy.parked}</Text> : null}
+          {showOrigin ? (
+            <DestinationBar
+              kind="origin"
+              navigating={false}
+              picking={pickingOrigin}
+              target={origin}
+              onPickToggle={toggleOriginPicking}
+              onTarget={chooseOrigin}
+              onClearTarget={clearOrigin}
+              onGo={noop}
+              onStop={cancelTrip}
+              onFocus={startSearch}
+              onSearchClose={closeSearch}
+            />
+          ) : (
+            <OriginChip onPress={openOrigin} />
+          )}
           {route ? (
             <TripPanel
               key={previewKey}
@@ -737,6 +839,8 @@ export function MapScreen({navigation}: Props) {
               place={destinationName ?? target?.name ?? copy.mapPoint}
               roads={roadSummary(route, copy.streets)}
               best={route.durationS <= fastestSeconds(route, alternatives)}
+              autoGo={origin == null}
+              note={origin ? copy.originDrive : undefined}
               onGo={depart}
               onCancel={cancelTrip}
             />
@@ -769,6 +873,8 @@ export function MapScreen({navigation}: Props) {
     </View>
   );
 }
+
+function noop() {}
 
 function destinationPlace(target: Place | null, name: string | null): Place | null {
   const session = useSessionStore.getState();
