@@ -315,3 +315,54 @@ test('point A can also be found by search', async () => {
 
   await act(async () => screen.unmount());
 });
+
+test('× closes an empty origin field and leaves "Where to?" as it was', async () => {
+  let screen!: ReactTestRenderer;
+  await act(async () => {
+    screen = create(<MapScreen navigation={navigation} route={{} as any} />);
+  });
+  await settle();
+
+  // Pick B first: the route goes from the car.
+  await act(async () => button(screen, 'Выбрать точку на карте').props.onPress());
+  await act(async () => mockMapProps.current.onMapPress(POINT_B.longitude, POINT_B.latitude));
+  await settle();
+  const before = useSessionStore.getState().route;
+  expect(before?.coordinates[0]).toEqual([CAR.longitude, CAR.latitude]);
+  const calls = mockStreetRoutes.mock.calls.length;
+
+  // Open the origin field, change one's mind, press ×.
+  await act(async () => button(screen, 'Откуда едем?').props.onPress());
+  expect(texts(screen)).not.toContain('Откуда: Моё местоположение');
+  await act(async () => button(screen, 'Старт с моей геопозиции').props.onPress());
+  await settle();
+
+  // The field is closed, the chip is back, the route to B is untouched and not rebuilt.
+  expect(texts(screen)).toContain('Откуда: Моё местоположение');
+  expect(useSessionStore.getState().origin).toBeNull();
+  expect(useSessionStore.getState().route).toBe(before);
+  expect(mockStreetRoutes.mock.calls.length).toBe(calls);
+
+  await act(async () => screen.unmount());
+});
+
+test('× while picking A on the map stops the picking and closes the field', async () => {
+  let screen!: ReactTestRenderer;
+  await act(async () => {
+    screen = create(<MapScreen navigation={navigation} route={{} as any} />);
+  });
+  await settle();
+
+  await act(async () => button(screen, 'Откуда едем?').props.onPress());
+  await act(async () => button(screen, 'Выбрать точку А на карте').props.onPress());
+  expect(texts(screen)).toContain('Коснитесь карты, чтобы поставить точку А');
+  await act(async () => button(screen, 'Старт с моей геопозиции').props.onPress());
+  await settle();
+
+  expect(texts(screen)).not.toContain('Коснитесь карты, чтобы поставить точку А');
+  expect(texts(screen)).toContain('Откуда: Моё местоположение');
+  // A tap on the map no longer sets point A.
+  expect(mockMapProps.current.onMapPress).toBeUndefined();
+
+  await act(async () => screen.unmount());
+});

@@ -479,10 +479,12 @@ export function MapScreen({navigation}: Props) {
     [previewRoute, target],
   );
   const clearOrigin = useCallback(() => {
+    const had = useSessionStore.getState().origin != null;
     setPickingOrigin(false);
     setOriginOpen(false);
     useSessionStore.getState().setOrigin(null);
-    if (target) {
+    // Only a route that started at point A has to be rebuilt from the car.
+    if (had && target) {
       previewRoute(target);
     }
   }, [previewRoute, target]);
@@ -941,12 +943,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 116,
     alignSelf: 'center',
+    // Narrow enough to stay clear of the round map buttons on both sides; long text wraps.
+    maxWidth: '58%',
     backgroundColor: '#1C1430',
     borderRadius: 16,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  pickHintText: {color: '#FFFFFF', fontWeight: '700', fontSize: 13},
+  pickHintText: {color: '#FFFFFF', fontWeight: '700', fontSize: 13, lineHeight: 17, textAlign: 'center'},
   hereBack: {color: '#B9A6FF', textDecorationLine: 'underline'},
   edgeBanner: {
     position: 'absolute',

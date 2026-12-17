@@ -296,13 +296,9 @@ export const DestinationBar = memo(function DestinationBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={copy.originClear}
-            disabled={!target}
             onPress={onClearTarget}
-            style={[
-              styles.iconButton,
-              {backgroundColor: colors.surface, borderColor: colors.border},
-              !target && styles.dimmed,
-            ]}>
+            hitSlop={6}
+            style={[styles.iconButton, {backgroundColor: colors.surface, borderColor: colors.border}]}>
             <Text style={[styles.clear, {color: colors.textPrimary}]}>{'×'}</Text>
           </Pressable>
         ) : (
@@ -655,7 +651,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   originCore: {width: 6, height: 6, borderRadius: 3},
-  dimmed: {opacity: 0.4},
   micHead: {
     width: 8,
     height: 12,

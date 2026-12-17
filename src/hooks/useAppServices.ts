@@ -18,6 +18,7 @@ import {keepDistinctRoutes} from '../services/navigation/routeChoice';
 import {decidePark, type ParkMemory} from '../services/navigation/parkHold';
 import {distanceToRoute} from '../services/navigation/offRoute';
 import {geometryStartsNear, placeFix} from '../services/navigation/placeFix';
+import {isCountedTrip} from '../services/trips/tripCount';
 import {loadLastPlace, rememberPlace} from '../services/navigation/lastPlace';
 import {centerMovedFar, loadCenter, setLoadCenter} from '../services/maps/nearFirst';
 import {areaMovedFar, loadArea} from '../services/maps/regionData';
@@ -627,6 +628,11 @@ function flushTrip(force = false): void {
       resetBuffer();
       return;
     }
+  }
+  if (!isCountedTrip({distanceM: gpsDistance + drDistance})) {
+    // 0 m "trips" (the car never moved) are not kept.
+    resetBuffer();
+    return;
   }
   const endedAt = Date.now();
   const drafted = enrichTrip({
