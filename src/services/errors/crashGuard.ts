@@ -36,6 +36,24 @@ export function rememberError(error: unknown, where: string): void {
   }
 }
 
+/**
+ * The last caught JS error as a few lines for a bug report, or '' when there was none.
+ * Freezes and screen remounts on a phone leave nothing else behind to diagnose them.
+ */
+export async function lastErrorNote(): Promise<string> {
+  const raw = await AsyncStorage.getItem(LAST_ERROR_KEY);
+  if (!raw) {
+    return '';
+  }
+  const saved = JSON.parse(raw) as {at?: number; where?: string; message?: string; stack?: string};
+  const when = saved.at ? new Date(saved.at).toISOString() : '?';
+  const top = String(saved.stack ?? '')
+    .split('\n')
+    .slice(0, 6)
+    .join('\n');
+  return `\n\n--- last error (${saved.where ?? '?'}, ${when}) ---\n${saved.message ?? ''}\n${top}`.slice(0, 1500);
+}
+
 export function installCrashGuard(isDev: boolean): void {
   const utils = (globalThis as {ErrorUtils?: ErrorUtilsShape}).ErrorUtils;
   if (installed || !utils) {

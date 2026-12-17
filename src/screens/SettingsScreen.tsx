@@ -19,6 +19,7 @@ import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 
 import {Card, RangeBar, SectionLabel, Segment, SettingsRow} from '../components/settings/SettingsChrome';
 import {APP_VERSION} from '../constants/app';
+import {lastErrorNote} from '../services/errors/crashGuard';
 import {resolveLanguage, settingsCopy} from '../i18n/settingsCopy';
 import type {MainTabParamList, RootStackParamList} from '../navigation/types';
 import {useObdStore} from '../store/obdStore';
@@ -59,9 +60,14 @@ export function SettingsScreen({navigation}: Props) {
     Share.share({message: t.inviteMessage}).catch(() => undefined);
   };
   const writeSupport = (subject: string, body: string) => {
-    const note = `${body}\n${t.version}: ${APP_VERSION}\n${Platform.OS} ${Platform.Version}`;
-    const url = `mailto:uu36548@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(note)}`;
-    Linking.openURL(url).catch(() => useUiStore.getState().showToast(t.mailFail));
+    lastErrorNote()
+      .catch(() => '')
+      .then(diagnostics => {
+        const note = `${body}\n${t.version}: ${APP_VERSION}\n${Platform.OS} ${Platform.Version}${diagnostics}`;
+        const url = `mailto:uu36548@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(note)}`;
+        return Linking.openURL(url);
+      })
+      .catch(() => useUiStore.getState().showToast(t.mailFail));
   };
 
   return (

@@ -15,7 +15,11 @@ export function loosenInstruction(text: string): string {
 export function streetFromInstruction(text: string): string {
   const loose = loosenInstruction(text);
   const cut = loose
-    .replace(/^(направляйтесь|прямуйте|рухайтеся|двигайтесь|head)\s+(на|to|в)\s+\S+\s+(по|on|toward)\s+/i, '')
+    .replace(
+      /^(направляйтесь|прямуйте|рухайтеся|двигайтесь|вирушайте|отправляйтесь|head)\s+(на|to|в)\s+\S+(\s+(схід|захід|восток|запад|east|west))?\s+(по|on|toward)\s+/i,
+      '',
+    )
+    .replace(/^(на\s+)?(північн\S*|південн\S*|північ|південь|схід|захід|север\S*|юг\S*|восток|запад)(\s+(схід|захід|восток|запад))?\s+(по\s+)?/i, '')
     .replace(/\s+(в сторону|в напрямку|у напрямку|по направлению к|toward)\s+.*$/i, '')
     .replace(/^\d+([.,]\d+)?\s*(км|м)\s*/i, '')
     .replace(/^(через|за)\s+\d+([.,]\d+)?\s*(км|м|метров|метрів)\.?\s*/i, '')

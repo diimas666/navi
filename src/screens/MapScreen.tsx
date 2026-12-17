@@ -90,6 +90,8 @@ export function MapScreen({navigation}: Props) {
   const manualHere = useSessionStore(state => state.manualHere);
   const origin = useSessionStore(state => state.origin);
   const [originOpen, setOriginOpen] = useState(false);
+  // The driver touched point A in this preview: a route then waits for «Поїхали», even after ×.
+  const [originTouched, setOriginTouched] = useState(false);
   const [pickingOrigin, setPickingOrigin] = useState(false);
   const showOrigin = originOpen || origin != null;
   const [driving, setDriving] = useState(false);
@@ -354,6 +356,7 @@ export function MapScreen({navigation}: Props) {
     setPicking(false);
     setPickingOrigin(false);
     setOriginOpen(false);
+    setOriginTouched(false);
     useSessionStore.getState().setOrigin(null);
     useSessionStore.getState().resetRoute();
     clearOpenNav().catch(() => undefined);
@@ -474,6 +477,7 @@ export function MapScreen({navigation}: Props) {
       const start = snapPlaceToHouse(place);
       setPickingOrigin(false);
       setOriginOpen(true);
+      setOriginTouched(true);
       useSearchHistoryStore.getState().remember(start);
       useSessionStore.getState().setOrigin(start);
       if (target) {
@@ -497,7 +501,10 @@ export function MapScreen({navigation}: Props) {
     setPicking(false);
     setPickingOrigin(value => !value);
   }, []);
-  const openOrigin = useCallback(() => setOriginOpen(true), []);
+  const openOrigin = useCallback(() => {
+    setOriginTouched(true);
+    setOriginOpen(true);
+  }, []);
   const swapEnds = useCallback(() => {
     const session = useSessionStore.getState();
     const dest = destinationPlace(target, destinationName);
@@ -522,7 +529,10 @@ export function MapScreen({navigation}: Props) {
     // The old destination becomes point A; the old start (A or the car) becomes the destination.
     // Swapping back to "my location" means the live position again, not a frozen point A.
     const backHome = dest.kind === 'here';
-    session.setOrigin(backHome ? null : dest);
+    const names = uiCopy(useSettingsStore.getState().language);
+    setOriginTouched(true);
+    session.setOrigin(backHome ? null : swapName(dest, names.mapPoint, names.originPoint));
+    nextDest = swapName(nextDest, names.originPoint, names.mapPoint);
     setOriginOpen(!backHome);
     setPickingOrigin(false);
     previewRoute(nextDest);
@@ -879,7 +889,7 @@ export function MapScreen({navigation}: Props) {
               place={destinationName ?? target?.name ?? copy.mapPoint}
               roads={roadSummary(route, copy.streets)}
               best={route.durationS <= fastestSeconds(route, alternatives)}
-              autoGo={origin == null}
+              autoGo={origin == null && !originTouched}
               note={origin ? copy.originDrive : undefined}
               onGo={depart}
               onCancel={cancelTrip}
@@ -915,6 +925,11 @@ export function MapScreen({navigation}: Props) {
 }
 
 function noop() {}
+
+/** A map point keeps its generic label on its new role: «Точка А» does not become the destination's name. */
+export function swapName(place: Place, from: string, to: string): Place {
+  return place.name === from ? {...place, name: to} : place;
+}
 
 function destinationPlace(target: Place | null, name: string | null): Place | null {
   const session = useSessionStore.getState();

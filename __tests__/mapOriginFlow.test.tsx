@@ -227,6 +227,13 @@ test('point A on the map, route from A to B, then back to my location', async ()
   expect(texts(screen)).toContain('Откуда: Моё местоположение');
   expect(texts(screen)).not.toContain('сначала поведу к А');
 
+  // After × the trip still waits for «Поехали»: no countdown starts a drive the driver did not ask for.
+  await act(async () => {
+    jest.advanceTimersByTime(12_000);
+  });
+  await settle();
+  expect(useSessionStore.getState().driving).toBe(false);
+
   await act(async () => screen.unmount());
 });
 
@@ -383,7 +390,7 @@ test('⇅ swaps the car and B, and swapping back returns to the live position', 
   await act(async () => button(screen, 'Поменять А и Б местами').props.onPress());
   await settle();
   // B is now the start, "my location" is the destination.
-  expect(useSessionStore.getState().origin).toMatchObject(POINT_B);
+  expect(useSessionStore.getState().origin).toMatchObject({...POINT_B, name: 'Точка А'});
   const there = useSessionStore.getState().route;
   expect(there?.coordinates[0]).toEqual([POINT_B.longitude, POINT_B.latitude]);
   expect(there?.coordinates[there.coordinates.length - 1]).toEqual([CAR.longitude, CAR.latitude]);

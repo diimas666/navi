@@ -1,8 +1,10 @@
+const mockStored: {value: string | null} = {value: null};
 jest.mock('@react-native-async-storage/async-storage', () => ({
   setItem: jest.fn(() => Promise.resolve()),
+  getItem: jest.fn(async () => mockStored.value),
 }));
 
-import {guarded, installCrashGuard} from '../src/services/errors/crashGuard';
+import {guarded, installCrashGuard, lastErrorNote} from '../src/services/errors/crashGuard';
 
 describe('crash guard', () => {
   test('a throwing native event handler does not escape', () => {
@@ -27,5 +29,20 @@ describe('crash guard', () => {
     installCrashGuard(false);
     current(new Error('fatal in a timer'), true);
     expect(calls).toEqual([false]);
+  });
+
+  test('a bug report carries the last caught error, and nothing when there was none', async () => {
+    mockStored.value = null;
+    await expect(lastErrorNote()).resolves.toBe('');
+    mockStored.value = JSON.stringify({
+      at: Date.UTC(2026, 11, 17, 15, 40),
+      where: 'render',
+      message: 'Error: `id` cannot be changed',
+      stack: 'at Marker\nat NaviMap',
+    });
+    const note = await lastErrorNote();
+    expect(note).toContain('last error (render, 2026-12-17T15:40:00.000Z)');
+    expect(note).toContain('`id` cannot be changed');
+    expect(note).toContain('at Marker');
   });
 });
